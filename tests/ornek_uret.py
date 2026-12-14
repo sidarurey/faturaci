@@ -16,7 +16,7 @@ YABANCI = ("3333333339", "Başka Firma")
 
 
 def fatura_xml(no, ettn, tarih, satici, alici, kalemler, kdv_orani=20, tip="SATIS",
-               para="TRY", tevkifat_orani=None, profil="TICARIFATURA") -> str:
+               para="TRY", tevkifat_orani=None, profil="TICARIFATURA", kur=None) -> str:
     matrah = sum(Decimal(m) * Decimal(f) for _, m, f in kalemler)
     kdv = (matrah * Decimal(kdv_orani) / 100).quantize(Decimal("0.01"))
     tevkif = (kdv * Decimal(tevkifat_orani) / 10).quantize(Decimal("0.01")) if tevkifat_orani else Decimal(0)
@@ -47,6 +47,7 @@ def fatura_xml(no, ettn, tarih, satici, alici, kalemler, kdv_orani=20, tip="SATI
   <cbc:ProfileID>{profil}</cbc:ProfileID><cbc:ID>{no}</cbc:ID><cbc:UUID>{ettn}</cbc:UUID>
   <cbc:IssueDate>{tarih}</cbc:IssueDate><cbc:InvoiceTypeCode>{tip}</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>{para}</cbc:DocumentCurrencyCode>
+  {f'<cac:PricingExchangeRate><cbc:SourceCurrencyCode>{para}</cbc:SourceCurrencyCode><cbc:TargetCurrencyCode>TRY</cbc:TargetCurrencyCode><cbc:CalculationRate>{kur}</cbc:CalculationRate></cac:PricingExchangeRate>' if kur else ''}
   <cac:AccountingSupplierParty>{taraf(satici)}</cac:AccountingSupplierParty>
   <cac:AccountingCustomerParty>{taraf(alici)}</cac:AccountingCustomerParty>
   <cac:TaxTotal><cbc:TaxAmount currencyID="{para}">{kdv:.2f}</cbc:TaxAmount>
@@ -80,6 +81,8 @@ FATURALAR = {
                        [("Bakım hizmeti iadesi", 1, "7500")], {"tip": "IADE"}),
     "doviz.xml": ("ORN2026000000005", "a1000000-0000-4000-8000-000000000005", "2026-11-28", BIZ, MUSTERI_A,
                   [("Export service", 1, "1000")], {"para": "USD", "kdv_orani": 0}),
+    "doviz-kurlu.xml": ("ORN2026000000006", "a1000000-0000-4000-8000-000000000006", "2026-12-10", BIZ, MUSTERI_A,
+                        [("Export service", 2, "500")], {"para": "EUR", "kdv_orani": 0, "kur": "40.25"}),
     "baskasinin.xml": ("XXX2026000000001", "c3000000-0000-4000-8000-000000000001", "2026-11-03", YABANCI, MUSTERI_A,
                        [("Alakasız", 1, "100")], {}),
 }

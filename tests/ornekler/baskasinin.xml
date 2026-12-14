@@ -6,6 +6,7 @@
   <cbc:ProfileID>TICARIFATURA</cbc:ProfileID><cbc:ID>XXX2026000000001</cbc:ID><cbc:UUID>c3000000-0000-4000-8000-000000000001</cbc:UUID>
   <cbc:IssueDate>2026-11-03</cbc:IssueDate><cbc:InvoiceTypeCode>SATIS</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>TRY</cbc:DocumentCurrencyCode>
+  
   <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="VKN">3333333339</cbc:ID></cac:PartyIdentification>
       <cac:PartyName><cbc:Name>Başka Firma</cbc:Name></cac:PartyName></cac:Party></cac:AccountingSupplierParty>
   <cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="VKN">9876543217</cbc:ID></cac:PartyIdentification>

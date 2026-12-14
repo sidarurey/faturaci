@@ -61,6 +61,10 @@ class Fatura:
     tevkifatlar: list[VergiSatiri] = field(default_factory=list)
     kalemler: list[dict] = field(default_factory=list)
     kaynak: str = ""
+    kur: Decimal = Decimal(1)  # 1 birim döviz = kur TL (faturadaki PricingExchangeRate)
+
+    def tl(self, x: Decimal) -> Decimal:
+        return (x * self.kur).quantize(Decimal("0.01"))
 
     @property
     def kdv(self) -> Decimal:
@@ -183,6 +187,7 @@ def xml_oku(veri: bytes, kaynak: str = "") -> Fatura:
         tevkifatlar=_vergi_satirlari(kok, "cac:WithholdingTaxTotal"),
         kalemler=kalemler,
         kaynak=kaynak,
+        kur=_sayi(kok, "cac:PricingExchangeRate/cbc:CalculationRate") or Decimal(1),
     )
 
 

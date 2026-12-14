@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import __version__
 from .disa_aktar import csv_yaz, html_yaz
+from .excel import xlsx_yaz
 from .okuyucu import Fatura, FaturaHatasi, dosyalari_oku
 from .dogrula import vkn_gecerli
 from .rapor import rapor_olustur, tl
@@ -34,6 +35,15 @@ def _aralikta(tarih: str, a) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["arayuz"]:
+        ap = argparse.ArgumentParser(prog="faturaci arayuz", description="Sürükle-bırak yerel arayüzü açar.")
+        ap.add_argument("--port", type=int, default=0, help="Dinlenecek port (varsayılan: boş bir port)")
+        ap.add_argument("--tarayici-acma", action="store_true", help="Tarayıcıyı otomatik açma")
+        b = ap.parse_args(argv[1:])
+        from .arayuz import calistir
+        calistir(b.port, not b.tarayici_acma)
+        return 0
     p = argparse.ArgumentParser(
         prog="faturaci",
         description="e-Fatura / e-Arşiv XML'lerinden gelir-gider ve KDV raporu çıkarır. Tamamen çevrimdışı.",
@@ -98,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     html_yaz(r, html_yol, hatalar)
     ilgili = [f for f in faturalar if a.vkn in (f.satici_vkn, f.alici_vkn)]
     csv_yaz(ilgili, a.vkn, cikti / "faturalar.csv")
+    xlsx_yaz(r, cikti / "rapor.xlsx", hatalar)
 
     print(f"{len(faturalar)} fatura okundu, {t.fatura_sayisi} tanesi hesaba katıldı.")
     print(f"  Gelir  : {tl(t.gelir_matrah):>20}")
@@ -108,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     if uyari:
         print(f"  ⚠ {uyari} uyarı var — rapordaki 'Kontroller' bölümüne bakın.")
     print(f"Rapor: {html_yol.resolve()}")
+    print(f"Excel: {(cikti / 'rapor.xlsx').resolve()}")
     if a.ac:
         webbrowser.open(html_yol.resolve().as_uri())
     return 0

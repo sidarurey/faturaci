@@ -10,7 +10,11 @@ Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da ent
 - En büyük müşteri ve tedarikçiler
 - **Kontroller:** mükerrer faturalar (aynı ETTN), döviz faturaları, size ait olmayan faturalar, bozuk dosyalar,
   **hesabı tutmayan faturalar** (KDV × oran, matrah + vergi, ödenecek tutar) ve **geçersiz VKN/TCKN'ler**
-- Grafikli, tek dosyalık **HTML rapor** (koyu tema destekli) ve Excel'de doğrudan açılan **CSV**
+- **Döviz faturaları** faturanın içindeki kurla TL'ye çevrilir. Kur bilgisi olmayan faturalar ayrıca listelenir
+- Grafikli, tek dosyalık **HTML rapor** (koyu tema destekli, yazdırılabilir)
+- Mali müşavirinize gönderebileceğiniz **Excel dosyası** (.xlsx): Özet, KDV Oranları, Faturalar ve Uyarılar sayfaları; sayılar toplanabilir, sütunlar süzülebilir
+- Excel'de doğrudan açılan **CSV**
+- Komut satırı bilmeyenler için **sürükle-bırak arayüz**
 
 ## Kurulum
 
@@ -22,11 +26,21 @@ Python 3.10+ yeterlidir; başka bağımlılık yoktur.
 
 ## Kullanım
 
+### Arayüzle (en kolayı)
+
+```bash
+faturaci arayuz
+```
+
+Tarayıcıda bir sayfa açılır. VKN'nizi yazıp XML ya da .zip dosyalarınızı sürükleyin; rapor yeni sekmede açılır, Excel dosyası da indirilebilir. Sunucu yalnızca kendi bilgisayarınızdan (127.0.0.1) erişilebilir, her oturum için tek kullanımlık bir anahtarla korunur ve kapatıldığında geçici dosyalar silinir.
+
+### Komut satırıyla
+
 ```bash
 faturaci ~/Indirilenler/faturalar --vkn 1234567890 --ac
 ```
 
-Klasörler alt klasörleriyle birlikte, `.zip` arşivleri ise içleriyle birlikte taranır. Birden fazla kaynak verebilirsiniz.
+Çıktı klasöründe `rapor.html`, `rapor.xlsx` ve `faturalar.csv` dosyaları oluşur. Klasörler alt klasörleriyle birlikte, `.zip` arşivleri ise içleriyle birlikte taranır. Birden fazla kaynak verebilirsiniz.
 
 | Seçenek | Açıklama |
 |---|---|
@@ -50,7 +64,7 @@ PYTHONPATH=src python -m faturaci tests/ornekler --vkn 1234567890 --ac
 
 - İade faturaları (`IADE`) eksi olarak sayılır.
 - Satışta alıcının tevkif ettiği KDV, ödenecek KDV'den düşülür.
-- Döviz cinsinden faturalar TL toplamına katılmaz, ayrıca listelenir.
+- Döviz faturaları faturadaki `PricingExchangeRate` kuruyla TL'ye çevrilir. Kur yoksa TL toplamına katılmaz, ayrıca listelenir.
 - **Net KDV yalnızca tahmindir:** devreden KDV ve istisnalar hesaba katılmaz. Beyanname için mali müşavirinize danışın.
 
 ## Test

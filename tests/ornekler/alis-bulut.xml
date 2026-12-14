@@ -6,6 +6,7 @@
   <cbc:ProfileID>TICARIFATURA</cbc:ProfileID><cbc:ID>HBH2026000000101</cbc:ID><cbc:UUID>b2000000-0000-4000-8000-000000000101</cbc:UUID>
   <cbc:IssueDate>2026-10-01</cbc:IssueDate><cbc:InvoiceTypeCode>SATIS</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>TRY</cbc:DocumentCurrencyCode>
+  
   <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="VKN">2222222224</cbc:ID></cac:PartyIdentification>
       <cac:PartyName><cbc:Name>Hayali Bulut Hizmetleri A.Ş.</cbc:Name></cac:PartyName></cac:Party></cac:AccountingSupplierParty>
   <cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="VKN">1234567890</cbc:ID></cac:PartyIdentification>

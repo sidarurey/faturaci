@@ -6,6 +6,7 @@
   <cbc:ProfileID>TICARIFATURA</cbc:ProfileID><cbc:ID>ORN2026000000004</cbc:ID><cbc:UUID>a1000000-0000-4000-8000-000000000004</cbc:UUID>
   <cbc:IssueDate>2026-11-25</cbc:IssueDate><cbc:InvoiceTypeCode>IADE</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>TRY</cbc:DocumentCurrencyCode>
+  
   <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="VKN">1234567890</cbc:ID></cac:PartyIdentification>
       <cac:PartyName><cbc:Name>Örnek Yazılım Ltd. Şti.</cbc:Name></cac:PartyName></cac:Party></cac:AccountingSupplierParty>
   <cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="VKN">9876543217</cbc:ID></cac:PartyIdentification>

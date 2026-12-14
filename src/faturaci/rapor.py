@@ -40,6 +40,7 @@ class Rapor:
     ilgisiz: list[Fatura] = field(default_factory=list)  # VKN'yi içermeyenler
     mukerrer: list[tuple[Fatura, Fatura]] = field(default_factory=list)
     doviz: list[Fatura] = field(default_factory=list)
+    kurla_cevrilen: list[Fatura] = field(default_factory=list)
     tutarsiz: list[tuple[Fatura, list[str]]] = field(default_factory=list)
     islenen: list[tuple[Fatura, str]] = field(default_factory=list)  # (fatura, "gelir"|"gider")
     # (yön, oran) -> [matrah, kdv]; KDV beyannamesindeki oran bazlı satırlar için
@@ -78,10 +79,12 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str) -> Rapor:
         else:
             r.ilgisiz.append(f)
             continue
-        if f.para_birimi != "TRY":
-            # Kur bilgisi olmadan TL toplamına katmıyoruz; ayrıca listelenir.
-            r.doviz.append(f)
-            continue
+        if f.para_birimi not in ("TRY", "TL"):
+            if f.kur == 1:
+                # Faturada kur yok: TL toplamına katmıyoruz, ayrıca listelenir.
+                r.doviz.append(f)
+                continue
+            r.kurla_cevrilen.append(f)
 
         sorunlar = fatura_denetle(f)
         if sorunlar:
@@ -94,17 +97,17 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str) -> Rapor:
         for v in f.vergiler:
             if v.kod == "0015":
                 k = r.oranlar.setdefault((yon, v.oran.normalize()), [SIFIR, SIFIR])
-                k[0] += isaret * v.matrah
-                k[1] += isaret * v.tutar
+                k[0] += isaret * f.tl(v.matrah)
+                k[1] += isaret * f.tl(v.tutar)
         if yon == "gelir":
-            a.gelir_matrah += isaret * f.matrah
-            a.hesaplanan_kdv += isaret * f.kdv
-            a.tevkifat += isaret * f.tevkif_edilen_kdv
-            mus[f.alici_ad or f.alici_vkn] += isaret * f.matrah
+            a.gelir_matrah += isaret * f.tl(f.matrah)
+            a.hesaplanan_kdv += isaret * f.tl(f.kdv)
+            a.tevkifat += isaret * f.tl(f.tevkif_edilen_kdv)
+            mus[f.alici_ad or f.alici_vkn] += isaret * f.tl(f.matrah)
         else:
-            a.gider_matrah += isaret * f.matrah
-            a.indirilecek_kdv += isaret * (f.kdv - f.tevkif_edilen_kdv)
-            ted[f.satici_ad or f.satici_vkn] += isaret * f.matrah
+            a.gider_matrah += isaret * f.tl(f.matrah)
+            a.indirilecek_kdv += isaret * f.tl(f.kdv - f.tevkif_edilen_kdv)
+            ted[f.satici_ad or f.satici_vkn] += isaret * f.tl(f.matrah)
 
     r.aylar = dict(sorted(r.aylar.items()))
     r.oranlar = dict(sorted(r.oranlar.items(), key=lambda kv: (kv[0][0] != "gelir", -kv[0][1])))

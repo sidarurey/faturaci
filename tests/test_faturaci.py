@@ -15,7 +15,7 @@ class T(unittest.TestCase):
         cls.f = [x for x in s if not isinstance(x, FaturaHatasi)]
         cls.h = [x for x in s if isinstance(x, FaturaHatasi)]
         cls.r = rapor_olustur(cls.f, "1234567890")
-    def test_okuma(self): self.assertEqual(len(self.h), 1); self.assertEqual(len(self.f), 10)
+    def test_okuma(self): self.assertEqual(len(self.h), 1); self.assertEqual(len(self.f), 11)
     def test_kontroller(self):
         self.assertEqual(len(self.r.mukerrer), 1); self.assertEqual(len(self.r.doviz), 1); self.assertEqual(len(self.r.ilgisiz), 1)
     def test_kasim(self):
@@ -81,3 +81,54 @@ class Denetim(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             main([str(d), "--vkn", "1234567890", "--ay", "2026-10", "--json"])
         self.assertEqual(list(json.loads(buf.getvalue())["aylar"]), ["2026-10"])
+
+
+class Doviz(unittest.TestCase):
+    def test_kurla_cevrilir(self):
+        d = Path(tempfile.mkdtemp()); uret(d)
+        f = [x for x in dosyalari_oku(d) if not isinstance(x, FaturaHatasi)]
+        r = rapor_olustur(f, "1234567890")
+        self.assertEqual(len(r.kurla_cevrilen), 1)
+        self.assertEqual(r.aylar["2026-12"].gelir_matrah, Decimal("40250.00"))  # 1000 EUR × 40,25
+
+
+class Excel(unittest.TestCase):
+    def test_xlsx_gecerli(self):
+        import zipfile
+        import xml.etree.ElementTree as ET
+        d = Path(tempfile.mkdtemp()); uret(d); o = d / "out"
+        main([str(d), "--vkn", "1234567890", "-o", str(o)])
+        with zipfile.ZipFile(o / "rapor.xlsx") as z:
+            for ad in z.namelist():
+                if ad.endswith((".xml", ".rels")):
+                    ET.fromstring(z.read(ad))  # her parça iyi biçimli XML olmalı
+            self.assertIn("xl/worksheets/sheet4.xml", z.namelist())
+            self.assertIn("40250.00", z.read("xl/worksheets/sheet3.xml").decode())
+
+
+class Arayuz(unittest.TestCase):
+    def test_uctan_uca(self):
+        import base64, json, threading, urllib.request, urllib.error
+        from http.server import ThreadingHTTPServer
+        from faturaci.arayuz import isleyici_olustur
+        d = Path(tempfile.mkdtemp()); uret(d)
+        sunucu = ThreadingHTTPServer(("127.0.0.1", 0), isleyici_olustur("gizli", d / "depo"))
+        (d / "depo").mkdir()
+        threading.Thread(target=sunucu.serve_forever, daemon=True).start()
+        adres = f"http://127.0.0.1:{sunucu.server_address[1]}"
+        try:
+            self.assertIn(b"Faturac", urllib.request.urlopen(adres + "/").read())
+            govde = json.dumps({"vkn": "1234567890", "dosyalar": [
+                {"ad": "gib-indirme.zip", "icerik": base64.b64encode((d / "gib-indirme.zip").read_bytes()).decode()}]}).encode()
+            # token olmadan reddedilmeli
+            with self.assertRaises(urllib.error.HTTPError) as h:
+                urllib.request.urlopen(urllib.request.Request(adres + "/rapor", govde, {"Content-Type": "application/json"}))
+            self.assertEqual(h.exception.code, 403)
+            yanit = json.loads(urllib.request.urlopen(urllib.request.Request(
+                adres + "/rapor", govde, {"Content-Type": "application/json", "X-Token": "gizli"})).read())
+            self.assertIn("2 fatura", yanit["ozet"])
+            self.assertIn(b"Net KDV", urllib.request.urlopen(f"{adres}/indir/{yanit['id']}/rapor.html").read())
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(f"{adres}/indir/..%2f..%2fetc/rapor.html")
+        finally:
+            sunucu.shutdown()

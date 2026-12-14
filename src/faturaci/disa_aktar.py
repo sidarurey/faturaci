@@ -76,7 +76,7 @@ def _fatura_listesi(r: Rapor) -> str:
         satirlar.append(
             f"<tr data-yon='{yon}'><td>{e(f.tarih)}</td><td>{e(f.no)}</td><td><span class='rozet {yon}'>"
             f"{'Gelir' if yon == 'gelir' else 'Gider'}</span> {e(f.tip)}</td><td class='sol'>{e(karsi)}</td>"
-            f"<td>{isaret}{tl(f.matrah)}</td><td>{isaret}{tl(f.kdv)}</td><td>{tl(f.odenecek)}</td></tr>"
+            f"<td>{isaret}{tl(f.tl(f.matrah))}</td><td>{isaret}{tl(f.tl(f.kdv))}</td><td>{tl(f.tl(f.odenecek))}</td></tr>"
         )
     return (
         "<div class='araclar'><input id='ara' type='search' placeholder='Ara: fatura no, firma, tarih…' aria-label='Faturalarda ara'>"
@@ -112,6 +112,8 @@ def html_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
         uyarilar.append(f"Mükerrer fatura: <b>{e(a.no)}</b> ({e(a.kaynak)} ve {e(b.kaynak)}) — yalnızca bir kez sayıldı.")
     for f in r.doviz:
         uyarilar.append(f"Döviz faturası TL toplamına katılmadı: <b>{e(f.no)}</b> {f.odenecek} {e(f.para_birimi)}")
+    for f in r.kurla_cevrilen:
+        uyarilar.append(f"Döviz faturası faturadaki kurla çevrildi: <b>{e(f.no)}</b> {f.odenecek} {e(f.para_birimi)} × {f.kur} = {tl(f.tl(f.odenecek))}")
     for f in r.ilgisiz:
         uyarilar.append(f"VKN {e(r.vkn)} bu faturada yok, atlandı: <b>{e(f.no)}</b> ({e(f.kaynak)})")
     for f, sorunlar in r.tutarsiz:
