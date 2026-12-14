@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "faturaci"
+version = "1.0.0"
+description = "e-Fatura / e-Arşiv (UBL-TR) XML'lerinden çevrimdışı gelir-gider ve KDV raporu"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["e-fatura", "e-arsiv", "ubl-tr", "kdv", "muhasebe", "gib"]
+classifiers = [
+  "Natural Language :: Turkish",
+  "Programming Language :: Python :: 3",
+  "Topic :: Office/Business :: Financial :: Accounting",
+]
+
+[project.scripts]
+faturaci = "faturaci.cli:main"

@@ -1,0 +1,117 @@
+"""Komut satırı: faturaci <klasör|zip> --vkn 1234567890"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import webbrowser
+from datetime import date
+from pathlib import Path
+
+from . import __version__
+from .disa_aktar import csv_yaz, html_yaz
+from .okuyucu import Fatura, FaturaHatasi, dosyalari_oku
+from .dogrula import vkn_gecerli
+from .rapor import rapor_olustur, tl
+
+
+def _tarih_mi(s: str) -> bool:
+    try:
+        date.fromisoformat(s)
+        return True
+    except ValueError:
+        return False
+
+
+def _aralikta(tarih: str, a) -> bool:
+    if a.ay and not tarih.startswith(a.ay):
+        return False
+    if a.baslangic and tarih < a.baslangic:
+        return False
+    if a.bitis and tarih > a.bitis:
+        return False
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        prog="faturaci",
+        description="e-Fatura / e-Arşiv XML'lerinden gelir-gider ve KDV raporu çıkarır. Tamamen çevrimdışı.",
+    )
+    p.add_argument("kaynak", nargs="+", help="XML dosyası, klasör veya .zip (birden fazla verilebilir)")
+    p.add_argument("--vkn", required=True, help="Sizin VKN veya TCKN'niz (gelir/gider yönünü belirler)")
+    p.add_argument("-o", "--cikti", default="faturaci-rapor", help="Çıktı klasörü (varsayılan: faturaci-rapor)")
+    p.add_argument("--json", action="store_true", help="Özeti JSON olarak stdout'a yaz")
+    p.add_argument("--ac", action="store_true", help="HTML raporu tarayıcıda aç")
+    p.add_argument("--vkn-kontrolu-yok", action="store_true", help="VKN/TCKN sağlama kontrolünü atla")
+    p.add_argument("--ay", help="Yalnızca bu ay, örn. 2026-11")
+    p.add_argument("--baslangic", help="Bu tarihten itibaren (YYYY-AA-GG)")
+    p.add_argument("--bitis", help="Bu tarihe kadar, dahil (YYYY-AA-GG)")
+    p.add_argument("--version", action="version", version=f"faturaci {__version__}")
+    a = p.parse_args(argv)
+
+    if not a.vkn_kontrolu_yok and not vkn_gecerli(a.vkn):
+        p.error(f"'{a.vkn}' geçerli bir VKN/TCKN değil (sağlama hanesi tutmuyor). Emin iseniz --vkn-kontrolu-yok ekleyin.")
+
+    faturalar: list[Fatura] = []
+    hatalar: list[str] = []
+    for k in a.kaynak:
+        if not Path(k).exists():
+            p.error(f"Bulunamadı: {k}")
+        for sonuc in dosyalari_oku(k):
+            (hatalar.append(str(sonuc)) if isinstance(sonuc, FaturaHatasi) else faturalar.append(sonuc))
+
+    for ad, deger in (("--baslangic", a.baslangic), ("--bitis", a.bitis)):
+        if deger and not _tarih_mi(deger):
+            p.error(f"{ad} YYYY-AA-GG biçiminde olmalı: {deger}")
+    if a.ay and not _tarih_mi(a.ay + "-01"):
+        p.error(f"--ay YYYY-AA biçiminde olmalı: {a.ay}")
+    faturalar = [f for f in faturalar if _aralikta(f.tarih, a)]
+
+    if not faturalar:
+        print("Hiç fatura okunamadı." + (f" {len(hatalar)} hata:\n  " + "\n  ".join(hatalar) if hatalar else ""), file=sys.stderr)
+        return 2
+
+    r = rapor_olustur(faturalar, a.vkn)
+    t = r.toplam
+
+    if a.json:
+        print(json.dumps({
+            "vkn": r.vkn,
+            "aylar": {k: {"gelir": str(v.gelir_matrah), "gider": str(v.gider_matrah),
+                          "hesaplanan_kdv": str(v.hesaplanan_kdv), "indirilecek_kdv": str(v.indirilecek_kdv),
+                          "tevkifat": str(v.tevkifat), "net_kdv": str(v.net_kdv), "fatura": v.fatura_sayisi}
+                      for k, v in r.aylar.items()},
+            "mukerrer": [b.kaynak for _, b in r.mukerrer],
+            "doviz": [f.no for f in r.doviz],
+            "ilgisiz": [f.no for f in r.ilgisiz],
+            "tutarsiz": {f.no: sorun for f, sorun in r.tutarsiz},
+            "kdv_oranlari": [{"yon": y, "oran": str(o), "matrah": str(m), "kdv": str(k)}
+                             for (y, o), (m, k) in r.oranlar.items()],
+            "hatalar": hatalar,
+        }, ensure_ascii=False, indent=2))
+        return 0
+
+    cikti = Path(a.cikti)
+    cikti.mkdir(parents=True, exist_ok=True)
+    html_yol = cikti / "rapor.html"
+    html_yaz(r, html_yol, hatalar)
+    ilgili = [f for f in faturalar if a.vkn in (f.satici_vkn, f.alici_vkn)]
+    csv_yaz(ilgili, a.vkn, cikti / "faturalar.csv")
+
+    print(f"{len(faturalar)} fatura okundu, {t.fatura_sayisi} tanesi hesaba katıldı.")
+    print(f"  Gelir  : {tl(t.gelir_matrah):>20}")
+    print(f"  Gider  : {tl(t.gider_matrah):>20}")
+    print(f"  Kâr    : {tl(t.kar):>20}")
+    print(f"  Net KDV: {tl(t.net_kdv):>20}  ({'ödenecek' if t.net_kdv > 0 else 'devreden'}, tahmini)")
+    uyari = len(r.mukerrer) + len(r.doviz) + len(r.ilgisiz) + len(r.tutarsiz) + len(hatalar)
+    if uyari:
+        print(f"  ⚠ {uyari} uyarı var — rapordaki 'Kontroller' bölümüne bakın.")
+    print(f"Rapor: {html_yol.resolve()}")
+    if a.ac:
+        webbrowser.open(html_yol.resolve().as_uri())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
