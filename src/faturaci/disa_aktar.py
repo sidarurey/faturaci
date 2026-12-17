@@ -114,6 +114,18 @@ def _kategori_cubuklari(r: Rapor) -> str:
     return "".join(satir)
 
 
+def _babs_tablosu(r: Rapor) -> str:
+    if not r.babs:
+        return "<p class='bos'>Eşiği aşan işlem yok.</p>"
+    e = html.escape
+    return ("<table class='duz'>" + _tablo_satir(["Ay", "Form", "Unvan", "VKN/TCKN", "Belge", "Matrah"], True)
+            + "".join(_tablo_satir([b.ay, f"<span class='rozet {'gelir' if b.form == 'Bs' else 'gider'}'>{b.form}</span>",
+                                    f"<span style='white-space:normal'>{e(b.unvan)}</span>", e(b.vkn),
+                                    str(b.belge_sayisi), tl(b.matrah)]) for b in r.babs)
+            + "</table><p class='bos' style='margin-top:8px;font-size:13px'>Eşik ve kapsam mevzuatla değişebilir; "
+            "güncel tutarı doğrulayıp <code>--babs-esik</code> ile verin. Beyanı mali müşavirinizle kontrol edin.</p>")
+
+
 def html_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
     e = html.escape
     t = r.toplam
@@ -187,6 +199,8 @@ rect.gelir{{fill:var(--gelir)}}rect.gider{{fill:var(--gider)}}.eksen{{stroke:var
 <div><h2>Gider kategorileri</h2><section class="kutu">{_kategori_cubuklari(r)}</section></div></div>
 <div class="ikili"><div><h2>En büyük müşteriler</h2><section class="kutu">{ilk10(r.musteriler)}</section></div>
 <div><h2>En büyük tedarikçiler</h2><section class="kutu">{ilk10(r.tedarikciler)}</section></div></div>
+<h2>Ba-Bs hazırlığı <small style="font-weight:400;color:var(--soluk)">eşik {tl(r.babs_esik)} (KDV hariç, aylık, firma bazında)</small></h2>
+<section class="kutu tablo">{_babs_tablosu(r)}</section>
 <h2>Faturalar</h2>
 <section class="kutu tablo">{_fatura_listesi(r)}</section>
 <h2>Kontroller ve uyarılar</h2><section class="kutu">{uyari_html}</section>

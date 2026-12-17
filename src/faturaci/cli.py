@@ -55,6 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ac", action="store_true", help="HTML raporu tarayıcıda aç")
     p.add_argument("--vkn-kontrolu-yok", action="store_true", help="VKN/TCKN sağlama kontrolünü atla")
     p.add_argument("--kategoriler", metavar="JSON", help='Kendi gider kategori kurallarınız: {"Kategori": ["kelime", ...]}')
+    p.add_argument("--babs-esik", default="5000", help="Ba-Bs bildirim eşiği, KDV hariç TL (varsayılan 5000; güncel tutarı doğrulayın)")
     p.add_argument("--ay", help="Yalnızca bu ay, örn. 2026-11")
     p.add_argument("--baslangic", help="Bu tarihten itibaren (YYYY-AA-GG)")
     p.add_argument("--bitis", help="Bu tarihe kadar, dahil (YYYY-AA-GG)")
@@ -88,7 +89,12 @@ def main(argv: list[str] | None = None) -> int:
         kat = Kategorileyici.dosyadan(a.kategoriler) if a.kategoriler else Kategorileyici()
     except ValueError as e:
         p.error(str(e))
-    r = rapor_olustur(faturalar, a.vkn, kat)
+    from decimal import Decimal, InvalidOperation
+    try:
+        esik = Decimal(a.babs_esik.replace(".", "").replace(",", ".") if "," in a.babs_esik else a.babs_esik)
+    except InvalidOperation:
+        p.error(f"--babs-esik sayı olmalı: {a.babs_esik}")
+    r = rapor_olustur(faturalar, a.vkn, kat, babs_esik=esik)
     t = r.toplam
 
     if a.json:
@@ -103,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
             "ilgisiz": [f.no for f in r.ilgisiz],
             "ceyrekler": {k: {"gelir": str(v.gelir_matrah), "gider": str(v.gider_matrah), "kar": str(v.kar)}
                           for k, v in r.ceyrekler.items()},
+            "babs": [{"form": b.form, "ay": b.ay, "vkn": b.vkn, "unvan": b.unvan, "belge": b.belge_sayisi,
+                      "matrah": str(b.matrah)} for b in r.babs],
             "gider_kategorileri": {k: str(v) for k, v in r.kategoriler.items()},
             "tutarsiz": {f.no: sorun for f, sorun in r.tutarsiz},
             "kdv_oranlari": [{"yon": y, "oran": str(o), "matrah": str(m), "kdv": str(k)}

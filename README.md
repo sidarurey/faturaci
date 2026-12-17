@@ -6,6 +6,7 @@ Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da ent
 
 - Aylık **gelir, gider, kâr** ve **hesaplanan / indirilecek / net KDV** (tevkifat dahil)
 - **KDV oranına göre döküm** (%1 / %10 / %20 …): beyannamedeki satırlarla aynı mantıkta
+- **Ba-Bs hazırlığı:** aylık, firma bazında, eşiği aşan alış (Ba) ve satışlar (Bs), iadeler düşülmüş olarak
 - **Çeyreklik özet:** geçici vergi dönemlerine göre gelir, gider ve kâr
 - **Gider kategorileri:** yazılım ve bulut, kira, iletişim, ulaşım… Kurallara göre otomatik atanır, kendi kurallarınızı da verebilirsiniz
 - Aranabilir, süzülebilir **fatura listesi**
@@ -15,7 +16,7 @@ Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da ent
 - **Gerçek dosyalarla uyumlu:** GİB zarfları (bir dosyada birden çok fatura), iç içe zip'ler, BOM'lu dosyalar
 - **Döviz faturaları** faturanın içindeki kurla TL'ye çevrilir. Kur bilgisi olmayan faturalar ayrıca listelenir
 - Grafikli, tek dosyalık **HTML rapor** (koyu tema destekli, yazdırılabilir)
-- Mali müşavirinize gönderebileceğiniz **Excel dosyası** (.xlsx): Özet, Çeyrekler, KDV Oranları, Gider Kategorileri, Faturalar ve Uyarılar sayfaları; sayılar toplanabilir, sütunlar süzülebilir
+- Mali müşavirinize gönderebileceğiniz **Excel dosyası** (.xlsx): Özet, Çeyrekler, KDV Oranları, Gider Kategorileri, Ba-Bs, Faturalar ve Uyarılar sayfaları; sayılar toplanabilir, sütunlar süzülebilir
 - Excel'de doğrudan açılan **CSV**
 - Komut satırı bilmeyenler için **sürükle-bırak arayüz**
 
@@ -53,6 +54,7 @@ faturaci ~/Indirilenler/faturalar --vkn 1234567890 --ac
 | `--ay 2026-11` | Yalnızca bir ay |
 | `--baslangic` / `--bitis` | Tarih aralığı (YYYY-AA-GG, iki uç dahil) |
 | `--kategoriler kurallar.json` | Kendi gider kuralları; varsayılanlardan önce denenir |
+| `--babs-esik 5000` | Ba-Bs eşiği, KDV hariç TL. Mevzuatla değişebilir, güncel tutarı doğrulayın |
 | `--json` | Özeti JSON olarak verir (başka araçlara bağlamak için) |
 
 ## Deneyin

@@ -65,6 +65,9 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
     for a in r.ceyrekler.values():
         ceyrek.append([a.ay, a.gelir_matrah, a.gider_matrah, a.kar, a.hesaplanan_kdv, a.indirilecek_kdv, a.fatura_sayisi])
 
+    babs = [["Ay", "Form", "Unvan", "VKN/TCKN", "Belge sayısı", "Matrah (TL, KDV hariç)"]]
+    babs += [[b.ay, b.form, b.unvan, b.vkn, b.belge_sayisi, b.matrah] for b in r.babs]
+
     kategori = [["Gider kategorisi", "Matrah (TL)"]] + [[k, v] for k, v in r.kategoriler.items()]
 
     oranlar = [["Yön", "KDV oranı (%)", "Matrah", "KDV"]]
@@ -89,7 +92,7 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
     uyari += [["İlgisiz", f.no, f.kaynak] for f in r.ilgisiz]
     uyari += [["Okunamadı", "", h] for h in hatalar]
 
-    sayfalar = [("Özet", ozet), ("Çeyrekler", ceyrek), ("KDV Oranları", oranlar), ("Gider Kategorileri", kategori), ("Faturalar", fat), ("Uyarılar", uyari)]
+    sayfalar = [("Özet", ozet), ("Çeyrekler", ceyrek), ("KDV Oranları", oranlar), ("Gider Kategorileri", kategori), ("Ba-Bs", babs), ("Faturalar", fat), ("Uyarılar", uyari)]
     with zipfile.ZipFile(hedef, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'

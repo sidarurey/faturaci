@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from .dogrula import fatura_denetle
+from .babs import VARSAYILAN_ESIK, BabsSatiri, babs_hesapla
 from .kategori import Kategorileyici
 from .okuyucu import Fatura
 
@@ -43,6 +44,8 @@ class Rapor:
     doviz: list[Fatura] = field(default_factory=list)
     kategoriler: dict[str, Decimal] = field(default_factory=dict)
     fatura_kategori: dict[int, str] = field(default_factory=dict)  # id(fatura) -> kategori
+    babs: list[BabsSatiri] = field(default_factory=list)
+    babs_esik: Decimal = VARSAYILAN_ESIK
     kurla_cevrilen: list[Fatura] = field(default_factory=list)
     tutarsiz: list[tuple[Fatura, list[str]]] = field(default_factory=list)
     islenen: list[tuple[Fatura, str]] = field(default_factory=list)  # (fatura, "gelir"|"gider")
@@ -75,8 +78,9 @@ class Rapor:
         return t
 
 
-def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategorileyici | None = None) -> Rapor:
-    r = Rapor(vkn=vkn)
+def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategorileyici | None = None,
+                  babs_esik: Decimal = VARSAYILAN_ESIK) -> Rapor:
+    r = Rapor(vkn=vkn, babs_esik=babs_esik)
     kat = kategorileyici or Kategorileyici()
     kats: dict[str, Decimal] = defaultdict(Decimal)
     gorulen: dict[str, Fatura] = {}
@@ -134,6 +138,7 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategoriley
     r.oranlar = dict(sorted(r.oranlar.items(), key=lambda kv: (kv[0][0] != "gelir", -kv[0][1])))
     r.tedarikciler = dict(sorted(ted.items(), key=lambda kv: -kv[1]))
     r.musteriler = dict(sorted(mus.items(), key=lambda kv: -kv[1]))
+    r.babs = babs_hesapla(r.islenen, babs_esik)
     r.kategoriler = dict(sorted(kats.items(), key=lambda kv: -kv[1]))
     return r
 

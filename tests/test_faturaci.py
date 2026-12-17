@@ -102,8 +102,8 @@ class Excel(unittest.TestCase):
             for ad in z.namelist():
                 if ad.endswith((".xml", ".rels")):
                     ET.fromstring(z.read(ad))  # her parça iyi biçimli XML olmalı
-            self.assertIn("xl/worksheets/sheet6.xml", z.namelist())
-            self.assertIn("40250.00", z.read("xl/worksheets/sheet5.xml").decode())
+            self.assertIn("xl/worksheets/sheet7.xml", z.namelist())
+            self.assertIn("40250.00", z.read("xl/worksheets/sheet6.xml").decode())
 
 
 class Arayuz(unittest.TestCase):
@@ -181,3 +181,20 @@ class CeyrekKategori(unittest.TestCase):
     def test_turkce_buyuk_harf(self):
         from faturaci.kategori import Kategorileyici, _kucuk
         self.assertEqual(_kucuk("KIRTASİYE"), "kırtasiye")
+
+
+class Babs(unittest.TestCase):
+    def test_babs(self):
+        d = Path(tempfile.mkdtemp()); uret(d)
+        f = [x for x in dosyalari_oku(d) if not isinstance(x, FaturaHatasi)]
+        r = rapor_olustur(f, "1234567890")
+        bs_kasim = [b for b in r.babs if b.ay == "2026-11" and b.form == "Bs"]
+        # Deneme Ticaret: 27000 - 7500 iade = 19500; Test Kamu: 40000
+        self.assertEqual({b.vkn: b.matrah for b in bs_kasim}, {"9876543217": Decimal("19500"), "1111111114": Decimal("40000")})
+        self.assertFalse([b for b in r.babs if b.form == "Ba"])  # 3000/3500 TL'lik alışlar eşiğin altında
+        r2 = rapor_olustur(f, "1234567890", babs_esik=Decimal("3000"))
+        self.assertTrue([b for b in r2.babs if b.form == "Ba"])
+
+    def test_cli_esik_virgullu(self):
+        d = Path(tempfile.mkdtemp()); uret(d)
+        self.assertEqual(main([str(d), "--vkn", "1234567890", "--babs-esik", "5.000,00", "-o", str(d / "o")]), 0)
