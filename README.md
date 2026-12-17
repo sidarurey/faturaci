@@ -23,6 +23,10 @@ Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da ent
 - Excel'de doğrudan açılan **CSV**
 - Komut satırı bilmeyenler için **sürükle-bırak arayüz**
 
+
+![Örnek faturalardan üretilmiş HTML rapor](docs/rapor.png)
+<sub>Ekran görüntüsü depodaki örnek faturalardan (<code>tests/ornekler</code>) üretildi; tutarlar uydurmadır.</sub>
+
 ## Kurulum
 
 ```bash

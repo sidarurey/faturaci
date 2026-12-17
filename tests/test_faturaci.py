@@ -29,7 +29,6 @@ class T(unittest.TestCase):
         o = self.d / "out"
         self.assertEqual(main([str(self.d), "--vkn", "1234567890", "-o", str(o)]), 0)
         self.assertIn("Net KDV", (o / "rapor.html").read_text())
-if __name__ == "__main__": unittest.main()
 
 
 class Saglamlik(unittest.TestCase):
@@ -232,3 +231,14 @@ class Izleme(unittest.TestCase):
     def test_izle_hatali_kaynak(self):
         with self.assertRaises(SystemExit):
             main(["izle", "/yok/boyle/klasor", "--vkn", "1234567890"])
+
+
+class SadeOranTest(unittest.TestCase):
+    def test_tam_sayi_oranlar_bilimsel_gosterimle_yazilmaz(self):
+        from decimal import Decimal
+        from faturaci.dogrula import sade_oran
+        for girdi, beklenen in [("20.00", "20"), ("10", "10"), ("1.00", "1"), ("0", "0"), ("0.50", "0.5"), ("18", "18")]:
+            self.assertEqual(str(sade_oran(Decimal(girdi))), beklenen)
+
+
+if __name__ == "__main__": unittest.main()

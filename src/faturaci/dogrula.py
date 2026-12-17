@@ -8,6 +8,12 @@ from .okuyucu import Fatura
 TOLERANS = Decimal("0.05")  # kuruş yuvarlamaları için
 
 
+def sade_oran(oran: Decimal) -> Decimal:
+    """20.00 -> 20, 0.50 -> 0.5; normalize() tek başına 20'yi 2E+1 yazar."""
+    n = oran.normalize()
+    return n.quantize(Decimal(1)) if n == n.to_integral_value() else n
+
+
 def vkn_gecerli(vkn: str) -> bool:
     """10 haneli VKN (GİB algoritması) veya 11 haneli TCKN kontrolü."""
     if not vkn.isdigit():
@@ -46,7 +52,7 @@ def fatura_denetle(f: Fatura) -> list[str]:
         sorunlar.append(f"matrah + vergiler ({f.matrah + vergi}) vergiler dahil tutarı ({f.vergiler_dahil}) tutmuyor")
     for v in f.vergiler:
         if v.kod == "0015" and v.oran and abs(v.matrah * v.oran / 100 - v.tutar) > TOLERANS:
-            sorunlar.append(f"%{v.oran.normalize()} KDV hesabı tutmuyor: {v.matrah} × %{v.oran.normalize()} ≠ {v.tutar}")
+            sorunlar.append(f"%{sade_oran(v.oran)} KDV hesabı tutmuyor: {v.matrah} × %{sade_oran(v.oran)} ≠ {v.tutar}")
     if f.odenecek and f.vergiler_dahil and abs(f.vergiler_dahil - f.tevkif_edilen_kdv - f.odenecek) > TOLERANS:
         sorunlar.append(f"ödenecek tutar ({f.odenecek}) beklenenle ({f.vergiler_dahil - f.tevkif_edilen_kdv}) tutmuyor")
     if not f.tarih:

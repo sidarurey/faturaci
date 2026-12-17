@@ -5,7 +5,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from .dogrula import fatura_denetle
+from .dogrula import fatura_denetle, sade_oran
 from .babs import VARSAYILAN_ESIK, BabsSatiri, babs_hesapla
 from .kategori import Kategorileyici
 from .okuyucu import Fatura
@@ -118,7 +118,7 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategoriley
         a.fatura_sayisi += 1
         for v in f.vergiler:
             if v.kod == "0015":
-                k = r.oranlar.setdefault((yon, v.oran.normalize()), [SIFIR, SIFIR])
+                k = r.oranlar.setdefault((yon, sade_oran(v.oran)), [SIFIR, SIFIR])
                 k[0] += isaret * f.tl(v.matrah)
                 k[1] += isaret * f.tl(v.tutar)
         if yon == "gelir":
