@@ -5,19 +5,17 @@ Yalnızca 127.0.0.1'i dinler; dosyalar bu bilgisayardan çıkmaz, diske yazılma
 from __future__ import annotations
 
 import base64
-import io
 import json
 import secrets
 import tempfile
 import webbrowser
-import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .disa_aktar import html_yaz
 from .dogrula import vkn_gecerli
 from .excel import xlsx_yaz
-from .okuyucu import FaturaHatasi, xml_oku
+from .okuyucu import FaturaHatasi, bayt_oku
 from .rapor import rapor_olustur
 
 AZAMI_BOYUT = 200 * 1024 * 1024  # 200 MB
@@ -58,19 +56,6 @@ $('git').onclick=async()=>{$('git').disabled=true;$('durum').className='';$('dur
   $('durum').innerHTML=`${j.ozet} · <a href="/indir/${j.id}/rapor.xlsx">Excel'i indir</a>`;window.open('/indir/'+j.id+'/rapor.html','_blank');
  }catch(e){$('durum').className='hata';$('durum').textContent=e.message}finally{yenile()}};
 </script></main></body></html>"""
-
-
-def _xmlleri_ac(ad: str, veri: bytes):
-    if ad.lower().endswith(".zip"):
-        try:
-            with zipfile.ZipFile(io.BytesIO(veri)) as z:
-                for alt in sorted(z.namelist()):
-                    if alt.lower().endswith(".xml"):
-                        yield f"{ad}!{alt}", z.read(alt)
-        except zipfile.BadZipFile:
-            yield ad, b""
-    else:
-        yield ad, veri
 
 
 def isleyici_olustur(token: str, depo: Path):
@@ -121,11 +106,8 @@ def isleyici_olustur(token: str, depo: Path):
 
             faturalar, hatalar = [], []
             for d in dosyalar:
-                for ad, veri in _xmlleri_ac(d["ad"], base64.b64decode(d["icerik"])):
-                    try:
-                        faturalar.append(xml_oku(veri, ad))
-                    except FaturaHatasi as e:
-                        hatalar.append(str(e))
+                for sonuc in bayt_oku(d["ad"], base64.b64decode(d["icerik"])):
+                    (hatalar.append(str(sonuc)) if isinstance(sonuc, FaturaHatasi) else faturalar.append(sonuc))
             if not faturalar:
                 return self._json(400, {"hata": "Hiç fatura okunamadı"})
 

@@ -5,6 +5,7 @@ Yalnızca Python standart kütüphanesi kullanır; hiçbir veri dışarı gönde
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+import io
 import zipfile
 from dataclasses import dataclass, field, asdict
 from decimal import Decimal
@@ -147,13 +148,30 @@ def _vergi_satirlari(kok, etiket: str) -> list[VergiSatiri]:
 
 
 def xml_oku(veri: bytes, kaynak: str = "") -> Fatura:
+    faturalar = xml_coklu_oku(veri, kaynak)
+    return faturalar[0]
+
+
+FATURA_ETIKETI = f"{{{NS['inv']}}}Invoice"
+
+
+def xml_coklu_oku(veri: bytes, kaynak: str = "") -> list[Fatura]:
+    """Tek fatura ya da içinde birden çok fatura taşıyan GİB zarfı (StandardBusinessDocument)."""
+    if veri[:3] == b"\xef\xbb\xbf":
+        veri = veri[3:]
     try:
         kok = ET.fromstring(veri)
     except ET.ParseError as e:
         raise FaturaHatasi(f"{kaynak}: XML bozuk ({e})") from e
-    if kok.tag != f"{{{NS['inv']}}}Invoice":
-        raise FaturaHatasi(f"{kaynak}: UBL Invoice değil (kök: {kok.tag})")
+    if kok.tag == FATURA_ETIKETI:
+        return [_fatura_kur(kok, kaynak)]
+    bulunan = list(kok.iter(FATURA_ETIKETI))
+    if not bulunan:
+        raise FaturaHatasi(f"{kaynak}: içinde UBL fatura yok (kök: {kok.tag.split('}')[-1]})")
+    return [_fatura_kur(f, f"{kaynak}#{i + 1}" if len(bulunan) > 1 else kaynak) for i, f in enumerate(bulunan)]
 
+
+def _fatura_kur(kok, kaynak: str) -> Fatura:
     satici_vkn, satici_ad = _taraf(kok.find("cac:AccountingSupplierParty/cac:Party", NS))
     alici_vkn, alici_ad = _taraf(kok.find("cac:AccountingCustomerParty/cac:Party", NS))
     tutar = kok.find("cac:LegalMonetaryTotal", NS)
@@ -191,28 +209,33 @@ def xml_oku(veri: bytes, kaynak: str = "") -> Fatura:
     )
 
 
+def bayt_oku(ad: str, veri: bytes, derinlik: int = 0) -> Iterator[Fatura | FaturaHatasi]:
+    """Bir XML'i ya da (iç içe olabilen) bir zip'i baytlarından okur."""
+    if ad.lower().endswith(".zip"):
+        if derinlik > 3:
+            yield FaturaHatasi(f"{ad}: çok derin iç içe zip, atlandı")
+            return
+        try:
+            with zipfile.ZipFile(io.BytesIO(veri)) as z:
+                for alt in sorted(z.namelist()):
+                    if alt.lower().endswith((".xml", ".zip")) and not alt.startswith("__MACOSX/"):
+                        yield from bayt_oku(f"{ad}!{alt}", z.read(alt), derinlik + 1)
+        except zipfile.BadZipFile as e:
+            yield FaturaHatasi(f"{ad}: zip bozuk ({e})")
+        return
+    try:
+        yield from xml_coklu_oku(veri, ad)
+    except FaturaHatasi as e:
+        yield e
+
+
 def dosyalari_oku(yol: str | Path) -> Iterator[Fatura | FaturaHatasi]:
-    """Bir dosyayı, klasörü (alt klasörler dahil) veya .zip arşivini tarar.
+    """Bir dosyayı, klasörü (alt klasörler dahil) veya .zip arşivini (iç içe dahil) tarar.
 
     Okunamayan dosyalar FaturaHatasi olarak döner; tarama durmaz.
     """
     yol = Path(yol)
     dosyalar = [yol] if yol.is_file() else sorted(p for p in yol.rglob("*") if p.is_file())
     for p in dosyalar:
-        ek = p.suffix.lower()
-        if ek == ".xml":
-            try:
-                yield xml_oku(p.read_bytes(), str(p))
-            except FaturaHatasi as e:
-                yield e
-        elif ek == ".zip":
-            try:
-                with zipfile.ZipFile(p) as z:
-                    for ad in sorted(z.namelist()):
-                        if ad.lower().endswith(".xml"):
-                            try:
-                                yield xml_oku(z.read(ad), f"{p}!{ad}")
-                            except FaturaHatasi as e:
-                                yield e
-            except zipfile.BadZipFile as e:
-                yield FaturaHatasi(f"{p}: zip bozuk ({e})")
+        if p.suffix.lower() in (".xml", ".zip"):
+            yield from bayt_oku(str(p), p.read_bytes())

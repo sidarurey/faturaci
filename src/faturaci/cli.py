@@ -54,6 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true", help="Özeti JSON olarak stdout'a yaz")
     p.add_argument("--ac", action="store_true", help="HTML raporu tarayıcıda aç")
     p.add_argument("--vkn-kontrolu-yok", action="store_true", help="VKN/TCKN sağlama kontrolünü atla")
+    p.add_argument("--kategoriler", metavar="JSON", help='Kendi gider kategori kurallarınız: {"Kategori": ["kelime", ...]}')
     p.add_argument("--ay", help="Yalnızca bu ay, örn. 2026-11")
     p.add_argument("--baslangic", help="Bu tarihten itibaren (YYYY-AA-GG)")
     p.add_argument("--bitis", help="Bu tarihe kadar, dahil (YYYY-AA-GG)")
@@ -82,7 +83,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Hiç fatura okunamadı." + (f" {len(hatalar)} hata:\n  " + "\n  ".join(hatalar) if hatalar else ""), file=sys.stderr)
         return 2
 
-    r = rapor_olustur(faturalar, a.vkn)
+    from .kategori import Kategorileyici
+    try:
+        kat = Kategorileyici.dosyadan(a.kategoriler) if a.kategoriler else Kategorileyici()
+    except ValueError as e:
+        p.error(str(e))
+    r = rapor_olustur(faturalar, a.vkn, kat)
     t = r.toplam
 
     if a.json:
@@ -95,6 +101,9 @@ def main(argv: list[str] | None = None) -> int:
             "mukerrer": [b.kaynak for _, b in r.mukerrer],
             "doviz": [f.no for f in r.doviz],
             "ilgisiz": [f.no for f in r.ilgisiz],
+            "ceyrekler": {k: {"gelir": str(v.gelir_matrah), "gider": str(v.gider_matrah), "kar": str(v.kar)}
+                          for k, v in r.ceyrekler.items()},
+            "gider_kategorileri": {k: str(v) for k, v in r.kategoriler.items()},
             "tutarsiz": {f.no: sorun for f, sorun in r.tutarsiz},
             "kdv_oranlari": [{"yon": y, "oran": str(o), "matrah": str(m), "kdv": str(k)}
                              for (y, o), (m, k) in r.oranlar.items()],

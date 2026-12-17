@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from .dogrula import fatura_denetle
+from .kategori import Kategorileyici
 from .okuyucu import Fatura
 
 SIFIR = Decimal(0)
@@ -40,11 +41,26 @@ class Rapor:
     ilgisiz: list[Fatura] = field(default_factory=list)  # VKN'yi içermeyenler
     mukerrer: list[tuple[Fatura, Fatura]] = field(default_factory=list)
     doviz: list[Fatura] = field(default_factory=list)
+    kategoriler: dict[str, Decimal] = field(default_factory=dict)
+    fatura_kategori: dict[int, str] = field(default_factory=dict)  # id(fatura) -> kategori
     kurla_cevrilen: list[Fatura] = field(default_factory=list)
     tutarsiz: list[tuple[Fatura, list[str]]] = field(default_factory=list)
     islenen: list[tuple[Fatura, str]] = field(default_factory=list)  # (fatura, "gelir"|"gider")
     # (yön, oran) -> [matrah, kdv]; KDV beyannamesindeki oran bazlı satırlar için
     oranlar: dict[tuple[str, Decimal], list[Decimal]] = field(default_factory=dict)
+
+    @property
+    def ceyrekler(self) -> dict[str, AyOzeti]:
+        """Geçici vergi dönemleri: Ç1 Ocak-Mart, Ç2 Nisan-Haziran, Ç3 Temmuz-Eylül, Ç4 Ekim-Aralık."""
+        c: dict[str, AyOzeti] = {}
+        for a in self.aylar.values():
+            if len(a.ay) != 7:
+                continue
+            ad = f"{a.ay[:4]}-Ç{(int(a.ay[5:]) - 1) // 3 + 1}"
+            t = c.setdefault(ad, AyOzeti(ay=ad))
+            for alan in ("gelir_matrah", "gider_matrah", "hesaplanan_kdv", "indirilecek_kdv", "tevkifat", "fatura_sayisi"):
+                setattr(t, alan, getattr(t, alan) + getattr(a, alan))
+        return c
 
     @property
     def toplam(self) -> AyOzeti:
@@ -59,8 +75,10 @@ class Rapor:
         return t
 
 
-def rapor_olustur(faturalar: list[Fatura], vkn: str) -> Rapor:
+def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategorileyici | None = None) -> Rapor:
     r = Rapor(vkn=vkn)
+    kat = kategorileyici or Kategorileyici()
+    kats: dict[str, Decimal] = defaultdict(Decimal)
     gorulen: dict[str, Fatura] = {}
     ted: dict[str, Decimal] = defaultdict(Decimal)
     mus: dict[str, Decimal] = defaultdict(Decimal)
@@ -108,11 +126,15 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str) -> Rapor:
             a.gider_matrah += isaret * f.tl(f.matrah)
             a.indirilecek_kdv += isaret * f.tl(f.kdv - f.tevkif_edilen_kdv)
             ted[f.satici_ad or f.satici_vkn] += isaret * f.tl(f.matrah)
+            k = kat.bul(f)
+            r.fatura_kategori[id(f)] = k
+            kats[k] += isaret * f.tl(f.matrah)
 
     r.aylar = dict(sorted(r.aylar.items()))
     r.oranlar = dict(sorted(r.oranlar.items(), key=lambda kv: (kv[0][0] != "gelir", -kv[0][1])))
     r.tedarikciler = dict(sorted(ted.items(), key=lambda kv: -kv[1]))
     r.musteriler = dict(sorted(mus.items(), key=lambda kv: -kv[1]))
+    r.kategoriler = dict(sorted(kats.items(), key=lambda kv: -kv[1]))
     return r
 
 

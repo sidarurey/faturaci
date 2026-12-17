@@ -92,6 +92,28 @@ def _fatura_listesi(r: Rapor) -> str:
     )
 
 
+def _ceyrek_tablosu(r: Rapor) -> str:
+    c = r.ceyrekler
+    if not c:
+        return "<p class='bos'>Kayıt yok.</p>"
+    return ("<table class='duz'>" + _tablo_satir(["Dönem", "Gelir", "Gider", "Kâr"], True)
+            + "".join(_tablo_satir([a.ay, tl(a.gelir_matrah), tl(a.gider_matrah), tl(a.kar)]) for a in c.values())
+            + "</table><p class='bos' style='margin-top:8px;font-size:13px'>Kâr, faturalı gelir ve giderden hesaplanır; "
+            "amortisman, maaş ve faturasız giderler dahil değildir.</p>")
+
+
+def _kategori_cubuklari(r: Rapor) -> str:
+    if not r.kategoriler:
+        return "<p class='bos'>Gider yok.</p>"
+    toplam = sum(r.kategoriler.values()) or Decimal(1)
+    satir = []
+    for ad, deger in r.kategoriler.items():
+        oran = max(Decimal(0), deger / toplam * 100)
+        satir.append(f"<div class='kat'><div><span>{html.escape(ad)}</span><b>{tl(deger)}</b></div>"
+                     f"<i style='width:{oran:.1f}%'></i></div>")
+    return "".join(satir)
+
+
 def html_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
     e = html.escape
     t = r.toplam
@@ -146,7 +168,7 @@ th{{color:var(--soluk);font-weight:600;font-size:13px}}tr:last-child td{{font-we
 rect.gelir{{fill:var(--gelir)}}rect.gider{{fill:var(--gider)}}.eksen{{stroke:var(--cizgi)}}
 .lejant span{{display:inline-flex;align-items:center;gap:6px;margin-right:16px;color:var(--soluk);font-size:13px}}
 .lejant i{{width:10px;height:10px;border-radius:2px;display:inline-block}}.uyari{{margin:0;padding-left:20px}}.uyari li{{margin:4px 0}}
-.bos{{color:var(--soluk);margin:0}}td.sol{{text-align:left;white-space:normal}}
+.bos{{color:var(--soluk);margin:0}}.kat{{margin:0 0 10px}}.kat div{{display:flex;justify-content:space-between;font-size:14px}}.kat b{{font-variant-numeric:tabular-nums;font-weight:600}}.kat i{{display:block;height:6px;border-radius:3px;background:var(--gider);margin-top:4px;opacity:.8}}td.sol{{text-align:left;white-space:normal}}
 .araclar{{display:flex;gap:8px;margin-bottom:12px}}.araclar input,.araclar select{{font:inherit;padding:7px 10px;border:1px solid var(--cizgi);border-radius:8px;background:var(--bg);color:var(--yazi)}}
 .araclar input{{flex:1}}.rozet{{font-size:12px;padding:1px 7px;border-radius:99px;color:#fff}}.rozet.gelir{{background:var(--gelir)}}.rozet.gider{{background:var(--gider)}}
 @media print{{.araclar{{display:none}}body{{background:#fff}}}}footer{{color:var(--soluk);font-size:12px;margin-top:32px}}
@@ -160,6 +182,9 @@ rect.gelir{{fill:var(--gelir)}}rect.gider{{fill:var(--gider)}}.eksen{{stroke:var
 <section class="kutu tablo"><table>{_tablo_satir(['Ay','Gelir','Gider','Kâr','Hesaplanan KDV','Tevkifat','İndirilecek KDV','Net KDV','Fatura'], True)}{ay_satirlari}</table></section>
 <h2>KDV oranlarına göre döküm</h2>
 <section class="kutu tablo">{_oran_tablosu(r)}</section>
+<div class="ikili"><div><h2>Çeyreklik özet (geçici vergi dönemleri)</h2>
+<section class="kutu tablo">{_ceyrek_tablosu(r)}</section></div>
+<div><h2>Gider kategorileri</h2><section class="kutu">{_kategori_cubuklari(r)}</section></div></div>
 <div class="ikili"><div><h2>En büyük müşteriler</h2><section class="kutu">{ilk10(r.musteriler)}</section></div>
 <div><h2>En büyük tedarikçiler</h2><section class="kutu">{ilk10(r.tedarikciler)}</section></div></div>
 <h2>Faturalar</h2>

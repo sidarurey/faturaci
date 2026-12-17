@@ -102,8 +102,8 @@ class Excel(unittest.TestCase):
             for ad in z.namelist():
                 if ad.endswith((".xml", ".rels")):
                     ET.fromstring(z.read(ad))  # her parça iyi biçimli XML olmalı
-            self.assertIn("xl/worksheets/sheet4.xml", z.namelist())
-            self.assertIn("40250.00", z.read("xl/worksheets/sheet3.xml").decode())
+            self.assertIn("xl/worksheets/sheet6.xml", z.namelist())
+            self.assertIn("40250.00", z.read("xl/worksheets/sheet5.xml").decode())
 
 
 class Arayuz(unittest.TestCase):
@@ -132,3 +132,52 @@ class Arayuz(unittest.TestCase):
                 urllib.request.urlopen(f"{adres}/indir/..%2f..%2fetc/rapor.html")
         finally:
             sunucu.shutdown()
+
+
+class GercekDosyalar(unittest.TestCase):
+    def test_zarf_ve_ic_ice_zip(self):
+        import io, zipfile
+        from ornek_uret import fatura_xml, BIZ, MUSTERI_A
+        from faturaci.okuyucu import bayt_oku
+        govde = lambda n: fatura_xml(f"Z{n}", f"z{n}", "2026-12-05", BIZ, MUSTERI_A, [("x", 1, "100")]).split("?>", 1)[1]
+        zarf = ('﻿<?xml version="1.0" encoding="UTF-8"?><sh:StandardBusinessDocument '
+                'xmlns:sh="http://www.unece.org/cefact/namespaces/StandardBusinessDocumentHeader">'
+                f'<sh:StandardBusinessDocumentHeader/><ef:Package xmlns:ef="http://gib.gov.tr/vedop3/eFatura">'
+                f'<Elements>{govde(1)}{govde(2)}</Elements></ef:Package></sh:StandardBusinessDocument>').encode()
+        ic = io.BytesIO()
+        with zipfile.ZipFile(ic, "w") as z:
+            z.writestr("zarf.xml", zarf); z.writestr("__MACOSX/._zarf.xml", b"junk")
+        dis = io.BytesIO()
+        with zipfile.ZipFile(dis, "w") as z:
+            z.writestr("ic.zip", ic.getvalue())
+        sonuc = list(bayt_oku("dis.zip", dis.getvalue()))
+        self.assertEqual(sorted(f.no for f in sonuc), ["Z1", "Z2"])
+
+    def test_fatura_olmayan_xml(self):
+        from faturaci.okuyucu import bayt_oku
+        [h] = list(bayt_oku("a.xml", b"<ApplicationResponse/>"))
+        self.assertIsInstance(h, FaturaHatasi)
+
+
+class CeyrekKategori(unittest.TestCase):
+    def setUp(self):
+        d = Path(tempfile.mkdtemp()); uret(d)
+        self.f = [x for x in dosyalari_oku(d) if not isinstance(x, FaturaHatasi)]
+
+    def test_ceyrek(self):
+        r = rapor_olustur(self.f, "1234567890")
+        self.assertEqual(list(r.ceyrekler), ["2026-Ç4"])
+        self.assertEqual(r.ceyrekler["2026-Ç4"].gelir_matrah, r.toplam.gelir_matrah)
+
+    def test_varsayilan_kategori(self):
+        r = rapor_olustur(self.f, "1234567890")
+        self.assertEqual(list(r.kategoriler), ["Yazılım ve bulut"])  # "Sunucu kirası", "Yedekleme"
+
+    def test_kullanici_kurali_once_gelir(self):
+        from faturaci.kategori import Kategorileyici
+        r = rapor_olustur(self.f, "1234567890", Kategorileyici({"Altyapı": ["SUNUCU"]}))
+        self.assertIn("Altyapı", r.kategoriler)
+
+    def test_turkce_buyuk_harf(self):
+        from faturaci.kategori import Kategorileyici, _kucuk
+        self.assertEqual(_kucuk("KIRTASİYE"), "kırtasiye")

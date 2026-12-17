@@ -61,19 +61,26 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
         ozet.append([a.ay, a.gelir_matrah, a.gider_matrah, a.kar, a.hesaplanan_kdv, a.tevkifat,
                      a.indirilecek_kdv, a.net_kdv, a.fatura_sayisi])
 
+    ceyrek = [["Dönem", "Gelir", "Gider", "Kâr", "Hesaplanan KDV", "İndirilecek KDV", "Fatura"]]
+    for a in r.ceyrekler.values():
+        ceyrek.append([a.ay, a.gelir_matrah, a.gider_matrah, a.kar, a.hesaplanan_kdv, a.indirilecek_kdv, a.fatura_sayisi])
+
+    kategori = [["Gider kategorisi", "Matrah (TL)"]] + [[k, v] for k, v in r.kategoriler.items()]
+
     oranlar = [["Yön", "KDV oranı (%)", "Matrah", "KDV"]]
     for (yon, oran), (m, k) in r.oranlar.items():
         oranlar.append(["Satış" if yon == "gelir" else "Alış", oran, m, k])
 
     fat = [["Tarih", "Fatura No", "ETTN", "Yön", "Tip", "Karşı taraf", "VKN/TCKN", "Para birimi", "Kur",
-            "Matrah (TL)", "KDV (TL)", "Tevkifat (TL)", "Ödenecek (TL)", "Dosya"]]
+            "Matrah (TL)", "KDV (TL)", "Tevkifat (TL)", "Ödenecek (TL)", "Kategori", "Dosya"]]
     for f, yon in sorted(r.islenen, key=lambda x: x[0].tarih):
         gelir = yon == "gelir"
         isaret = -1 if f.iade_mi else 1
         fat.append([f.tarih, f.no, f.ettn, "Gelir" if gelir else "Gider", f.tip,
                     f.alici_ad if gelir else f.satici_ad, f.alici_vkn if gelir else f.satici_vkn,
                     f.para_birimi, f.kur, isaret * f.tl(f.matrah), isaret * f.tl(f.kdv),
-                    isaret * f.tl(f.tevkif_edilen_kdv), isaret * f.tl(f.odenecek), f.kaynak])
+                    isaret * f.tl(f.tevkif_edilen_kdv), isaret * f.tl(f.odenecek),
+                    r.fatura_kategori.get(id(f), ""), f.kaynak])
 
     uyari = [["Tür", "Fatura", "Açıklama"]]
     uyari += [["Mükerrer", b.no, f"{a.kaynak} ile aynı"] for a, b in r.mukerrer]
@@ -82,7 +89,7 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
     uyari += [["İlgisiz", f.no, f.kaynak] for f in r.ilgisiz]
     uyari += [["Okunamadı", "", h] for h in hatalar]
 
-    sayfalar = [("Özet", ozet), ("KDV Oranları", oranlar), ("Faturalar", fat), ("Uyarılar", uyari)]
+    sayfalar = [("Özet", ozet), ("Çeyrekler", ceyrek), ("KDV Oranları", oranlar), ("Gider Kategorileri", kategori), ("Faturalar", fat), ("Uyarılar", uyari)]
     with zipfile.ZipFile(hedef, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
