@@ -19,7 +19,7 @@ Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da ent
 ## Kurulum
 
 ```bash
-pip install git+https://github.com/<kullanici>/faturaci
+pip install git+https://github.com/sidarurey/faturaci
 ```
 
 Python 3.10+ yeterlidir; başka bağımlılık yoktur.
