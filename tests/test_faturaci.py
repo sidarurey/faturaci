@@ -198,3 +198,37 @@ class Babs(unittest.TestCase):
     def test_cli_esik_virgullu(self):
         d = Path(tempfile.mkdtemp()); uret(d)
         self.assertEqual(main([str(d), "--vkn", "1234567890", "--babs-esik", "5.000,00", "-o", str(d / "o")]), 0)
+
+
+class Karsilastirma(unittest.TestCase):
+    def test_ceyrek_ve_yil(self):
+        from ornek_uret import fatura_xml, BIZ, MUSTERI_A
+        from faturaci.okuyucu import xml_oku
+        from faturaci.rapor import karsilastirma, onceki_ceyrek, yuzde
+        f = [xml_oku(fatura_xml(f"K{i}", f"k{i}", t, BIZ, MUSTERI_A, [("x", 1, tutar)]).encode())
+             for i, (t, tutar) in enumerate([("2025-11-01", "1000"), ("2026-08-01", "2000"), ("2026-11-01", "3000")])]
+        k = {x["donem"]: x for x in karsilastirma(rapor_olustur(f, "1234567890"))}
+        self.assertEqual(k["2026-Ç4"]["onceki"]["gelir"], Decimal("50.0"))
+        self.assertEqual(k["2026-Ç4"]["gecen_yil"]["gelir"], Decimal("200.0"))
+        self.assertIsNone(k["2025-Ç4"]["onceki"]["gelir"])
+        self.assertEqual(onceki_ceyrek("2026-Ç1"), "2025-Ç4")
+        self.assertEqual(yuzde(Decimal("-12.5")), "-12,5%")
+
+
+class Izleme(unittest.TestCase):
+    def test_degisince_uretir(self):
+        from faturaci.izle import izle, imza
+        d = Path(tempfile.mkdtemp())
+        sayac = []
+        def uret():
+            sayac.append(1)
+            if len(sayac) == 1:
+                (d / "yeni.xml").write_text("<a/>")  # ilk üretimden sonra yeni dosya gelsin
+            return 0
+        izle([str(d)], uret, aralik=0, sakin=0, tur_siniri=3)
+        self.assertEqual(len(sayac), 2)  # başlangıçta bir, yeni dosyada bir
+        self.assertEqual(len(imza([str(d)])), 1)
+
+    def test_izle_hatali_kaynak(self):
+        with self.assertRaises(SystemExit):
+            main(["izle", "/yok/boyle/klasor", "--vkn", "1234567890"])

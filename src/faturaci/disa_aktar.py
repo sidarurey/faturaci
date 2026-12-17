@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .okuyucu import Fatura
-from .rapor import Rapor, tl
+from .rapor import Rapor, karsilastirma, tl, yuzde
 
 
 def csv_yaz(faturalar: list[Fatura], vkn: str, hedef: Path) -> None:
@@ -96,8 +96,20 @@ def _ceyrek_tablosu(r: Rapor) -> str:
     c = r.ceyrekler
     if not c:
         return "<p class='bos'>Kayıt yok.</p>"
-    return ("<table class='duz'>" + _tablo_satir(["Dönem", "Gelir", "Gider", "Kâr"], True)
-            + "".join(_tablo_satir([a.ay, tl(a.gelir_matrah), tl(a.gider_matrah), tl(a.kar)]) for a in c.values())
+    def hucre(deger: str, d) -> str:
+        if d is None:
+            return deger
+        sinif = "arti" if d >= 0 else "eksi"
+        return f"{deger}<br><small class='{sinif}' title='önceki çeyreğe göre'>{yuzde(d)}</small>"
+
+    satirlar = []
+    for k in karsilastirma(r):
+        a, o, g = k["ozet"], k["onceki"], k["gecen_yil"]
+        yil = f" · geçen yıl {yuzde(g['gelir'])}" if g["gelir"] is not None else ""
+        satirlar.append(_tablo_satir([f"{a.ay}<br><small>{yil.strip(' ·')}</small>" if yil else a.ay,
+                                      hucre(tl(a.gelir_matrah), o["gelir"]), hucre(tl(a.gider_matrah), o["gider"]),
+                                      hucre(tl(a.kar), o["kar"])]))
+    return ("<table class='duz'>" + _tablo_satir(["Dönem", "Gelir", "Gider", "Kâr"], True) + "".join(satirlar)
             + "</table><p class='bos' style='margin-top:8px;font-size:13px'>Kâr, faturalı gelir ve giderden hesaplanır; "
             "amortisman, maaş ve faturasız giderler dahil değildir.</p>")
 

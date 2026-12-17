@@ -143,6 +143,46 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategoriley
     return r
 
 
+def degisim(simdi: Decimal, once: Decimal | None) -> Decimal | None:
+    """Yüzde değişim; karşılaştırılacak dönem yoksa ya da sıfırsa None."""
+    if once is None or once == 0:
+        return None
+    return ((simdi - once) / abs(once) * 100).quantize(Decimal("0.1"))
+
+
+def onceki_ceyrek(ad: str) -> str:
+    yil, c = int(ad[:4]), int(ad[-1])
+    return f"{yil - 1}-Ç4" if c == 1 else f"{yil}-Ç{c - 1}"
+
+
+def gecen_yil(ad: str) -> str:
+    return f"{int(ad[:4]) - 1}{ad[4:]}"
+
+
+def karsilastirma(r: "Rapor") -> list[dict]:
+    """Her çeyrek için önceki çeyreğe ve geçen yılın aynı çeyreğine göre değişim."""
+    c = r.ceyrekler
+    sonuc = []
+    for ad, a in c.items():
+        satir = {"donem": ad, "ozet": a}
+        for anahtar, hedef in (("onceki", onceki_ceyrek(ad)), ("gecen_yil", gecen_yil(ad))):
+            o = c.get(hedef)
+            satir[anahtar] = {
+                "donem": hedef,
+                "gelir": degisim(a.gelir_matrah, o.gelir_matrah if o else None),
+                "gider": degisim(a.gider_matrah, o.gider_matrah if o else None),
+                "kar": degisim(a.kar, o.kar if o else None),
+            }
+        sonuc.append(satir)
+    return sonuc
+
+
+def yuzde(x: Decimal | None) -> str:
+    if x is None:
+        return "—"
+    return ("+" if x > 0 else "") + f"{x}".replace(".", ",") + "%"
+
+
 def tl(x: Decimal) -> str:
     """1234567.8 -> '1.234.567,80 ₺'"""
     s = f"{x.quantize(Decimal('0.01')):,.2f}"

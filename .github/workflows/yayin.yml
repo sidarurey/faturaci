@@ -1,0 +1,42 @@
+name: yayin
+# v* etiketiyle tetiklenir: testleri çalıştırır, paketi derler, PyPI'a yükler.
+# PyPI tarafında bir kez "Trusted Publisher" tanımlamak gerekir (README > Yayınlama).
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: PYTHONPATH=src python -m unittest discover -s tests
+  derle:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build && python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+  pypi:
+    needs: derle
+    # PyPI'da Trusted Publisher tanımlanıp depo değişkeni PYPI_HAZIR=true yapılana kadar atlanır.
+    if: vars.PYPI_HAZIR == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

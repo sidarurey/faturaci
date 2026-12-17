@@ -9,7 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from .rapor import Rapor
+from .rapor import Rapor, karsilastirma
 
 # stil 0: normal, 1: kalın başlık, 2: #.##0,00 para
 _STILLER = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -61,9 +61,12 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
         ozet.append([a.ay, a.gelir_matrah, a.gider_matrah, a.kar, a.hesaplanan_kdv, a.tevkifat,
                      a.indirilecek_kdv, a.net_kdv, a.fatura_sayisi])
 
-    ceyrek = [["Dönem", "Gelir", "Gider", "Kâr", "Hesaplanan KDV", "İndirilecek KDV", "Fatura"]]
-    for a in r.ceyrekler.values():
-        ceyrek.append([a.ay, a.gelir_matrah, a.gider_matrah, a.kar, a.hesaplanan_kdv, a.indirilecek_kdv, a.fatura_sayisi])
+    ceyrek = [["Dönem", "Gelir", "Gider", "Kâr", "Hesaplanan KDV", "İndirilecek KDV", "Fatura",
+               "Gelir değişimi % (önceki çeyrek)", "Kâr değişimi % (önceki çeyrek)", "Gelir değişimi % (geçen yıl)"]]
+    for k in karsilastirma(r):
+        a = k["ozet"]
+        ceyrek.append([a.ay, a.gelir_matrah, a.gider_matrah, a.kar, a.hesaplanan_kdv, a.indirilecek_kdv, a.fatura_sayisi,
+                       k["onceki"]["gelir"], k["onceki"]["kar"], k["gecen_yil"]["gelir"]])
 
     babs = [["Ay", "Form", "Unvan", "VKN/TCKN", "Belge sayısı", "Matrah (TL, KDV hariç)"]]
     babs += [[b.ay, b.form, b.unvan, b.vkn, b.belge_sayisi, b.matrah] for b in r.babs]

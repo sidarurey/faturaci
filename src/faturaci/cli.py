@@ -13,7 +13,7 @@ from .disa_aktar import csv_yaz, html_yaz
 from .excel import xlsx_yaz
 from .okuyucu import Fatura, FaturaHatasi, dosyalari_oku
 from .dogrula import vkn_gecerli
-from .rapor import rapor_olustur, tl
+from .rapor import karsilastirma, rapor_olustur, tl
 
 
 def _tarih_mi(s: str) -> bool:
@@ -36,6 +36,26 @@ def _aralikta(tarih: str, a) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["izle"]:
+        kalan = argv[1:]
+        aralik = 3.0
+        if "--aralik" in kalan:
+            i = kalan.index("--aralik")
+            try:
+                aralik = max(0.5, float(kalan[i + 1]))
+            except (IndexError, ValueError):
+                print("--aralik saniye olmalı, örn. --aralik 5", file=sys.stderr)
+                return 2
+            del kalan[i:i + 2]
+        if "--json" in kalan or "--ac" in kalan:
+            print("izle ile --json ve --ac kullanılamaz", file=sys.stderr)
+            return 2
+        main(kalan + ["--kontrol"])  # bağımsız değişkenleri bir kez doğrula, çıkış üretmeden
+        kaynaklar = [k for k in kalan if not k.startswith("-") and Path(k).exists()]
+        from .izle import izle
+        print(f"İzleniyor: {', '.join(kaynaklar)} (her {aralik:g} sn, durdurmak için Ctrl+C)")
+        izle(kaynaklar, lambda: main(kalan), aralik)
+        return 0
     if argv[:1] == ["arayuz"]:
         ap = argparse.ArgumentParser(prog="faturaci arayuz", description="Sürükle-bırak yerel arayüzü açar.")
         ap.add_argument("--port", type=int, default=0, help="Dinlenecek port (varsayılan: boş bir port)")
@@ -59,11 +79,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ay", help="Yalnızca bu ay, örn. 2026-11")
     p.add_argument("--baslangic", help="Bu tarihten itibaren (YYYY-AA-GG)")
     p.add_argument("--bitis", help="Bu tarihe kadar, dahil (YYYY-AA-GG)")
+    p.add_argument("--kontrol", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--version", action="version", version=f"faturaci {__version__}")
     a = p.parse_args(argv)
 
     if not a.vkn_kontrolu_yok and not vkn_gecerli(a.vkn):
         p.error(f"'{a.vkn}' geçerli bir VKN/TCKN değil (sağlama hanesi tutmuyor). Emin iseniz --vkn-kontrolu-yok ekleyin.")
+
+    if a.kontrol:
+        for k in a.kaynak:
+            if not Path(k).exists():
+                p.error(f"Bulunamadı: {k}")
+        return 0
 
     faturalar: list[Fatura] = []
     hatalar: list[str] = []
@@ -107,8 +134,11 @@ def main(argv: list[str] | None = None) -> int:
             "mukerrer": [b.kaynak for _, b in r.mukerrer],
             "doviz": [f.no for f in r.doviz],
             "ilgisiz": [f.no for f in r.ilgisiz],
-            "ceyrekler": {k: {"gelir": str(v.gelir_matrah), "gider": str(v.gider_matrah), "kar": str(v.kar)}
-                          for k, v in r.ceyrekler.items()},
+            "ceyrekler": {k["donem"]: {"gelir": str(k["ozet"].gelir_matrah), "gider": str(k["ozet"].gider_matrah),
+                                       "kar": str(k["ozet"].kar),
+                                       "degisim_onceki_ceyrek": {a: (None if v is None else str(v)) for a, v in k["onceki"].items() if a != "donem"},
+                                       "degisim_gecen_yil": {a: (None if v is None else str(v)) for a, v in k["gecen_yil"].items() if a != "donem"}}
+                          for k in karsilastirma(r)},
             "babs": [{"form": b.form, "ay": b.ay, "vkn": b.vkn, "unvan": b.unvan, "belge": b.belge_sayisi,
                       "matrah": str(b.matrah)} for b in r.babs],
             "gider_kategorileri": {k: str(v) for k, v in r.kategoriler.items()},

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "faturaci"
-version = "1.0.0"
+dynamic = ["version"]
 description = "e-Fatura / e-Arşiv (UBL-TR) XML'lerinden çevrimdışı gelir-gider ve KDV raporu"
 readme = "README.md"
 license = "MIT"
@@ -19,3 +19,14 @@ classifiers = [
 
 [project.scripts]
 faturaci = "faturaci.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/sidarurey/faturaci"
+Issues = "https://github.com/sidarurey/faturaci/issues"
+
+[tool.hatch.version]
+path = "src/faturaci/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src/", "tests/", "README.md", "LICENSE"]
+exclude = ["tests/ornekler/"]

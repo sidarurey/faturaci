@@ -7,7 +7,8 @@ Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da ent
 - Aylık **gelir, gider, kâr** ve **hesaplanan / indirilecek / net KDV** (tevkifat dahil)
 - **KDV oranına göre döküm** (%1 / %10 / %20 …): beyannamedeki satırlarla aynı mantıkta
 - **Ba-Bs hazırlığı:** aylık, firma bazında, eşiği aşan alış (Ba) ve satışlar (Bs), iadeler düşülmüş olarak
-- **Çeyreklik özet:** geçici vergi dönemlerine göre gelir, gider ve kâr
+- **Çeyreklik özet ve karşılaştırma:** geçici vergi dönemlerine göre gelir, gider ve kâr; önceki çeyreğe ve geçen yılın aynı çeyreğine göre yüzde değişim
+- **Klasör izleme:** `faturaci izle` komutu, klasöre yeni fatura düştükçe raporu kendiliğinden günceller
 - **Gider kategorileri:** yazılım ve bulut, kira, iletişim, ulaşım… Kurallara göre otomatik atanır, kendi kurallarınızı da verebilirsiniz
 - Aranabilir, süzülebilir **fatura listesi**
 - En büyük müşteri ve tedarikçiler
@@ -43,6 +44,14 @@ Tarayıcıda bir sayfa açılır. VKN'nizi yazıp XML ya da .zip dosyalarınız�
 ```bash
 faturaci ~/Indirilenler/faturalar --vkn 1234567890 --ac
 ```
+
+### Klasörü izleyerek
+
+```bash
+faturaci izle ~/Faturalar --vkn 1234567890 -o ~/Faturalar/rapor --aralik 5
+```
+
+Entegratörden indirdiğiniz dosyaları klasöre attıkça rapor birkaç saniye içinde güncellenir. Kopyalaması süren dosyalar beklenir, yarım hâlleri okunmaz.
 
 Çıktı klasöründe `rapor.html`, `rapor.xlsx` ve `faturalar.csv` dosyaları oluşur. Klasörler alt klasörleriyle birlikte, `.zip` arşivleri ise içleriyle birlikte taranır. Birden fazla kaynak verebilirsiniz.
 
@@ -84,11 +93,21 @@ Kelimeler kalem adlarında ve satıcı adında aranır; Türkçe büyük/küçü
 - Döviz faturaları faturadaki `PricingExchangeRate` kuruyla TL'ye çevrilir. Kur yoksa TL toplamına katılmaz, ayrıca listelenir.
 - **Net KDV yalnızca tahmindir:** devreden KDV ve istisnalar hesaba katılmaz. Beyanname için mali müşavirinize danışın.
 
-## Test
+## Geliştirme
+
+### Test
 
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
+
+### Yayınlama
+
+`v*` etiketi itildiğinde [yayin](.github/workflows/yayin.yml) iş akışı testleri çalıştırır, paketi derler ve PyPI'a yükler. İlk yükleme öncesinde bir kez yapılması gerekenler:
+
+1. pypi.org'da *Publishing → Add a new pending publisher*: proje `faturaci`, depo `sidarurey/faturaci`, iş akışı `yayin.yml`, ortam `pypi`
+2. GitHub'da *Settings → Secrets and variables → Actions → Variables*: `PYPI_HAZIR` = `true`
+3. `git tag v1.1.0 && git push --tags`
 
 ## Lisans
 
