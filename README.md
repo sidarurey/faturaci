@@ -1,5 +1,7 @@
 # Faturacı
 
+[![tests](https://github.com/sidarurey/faturaci/actions/workflows/test.yml/badge.svg)](https://github.com/sidarurey/faturaci/actions/workflows/test.yml)
+
 **e-Fatura / e-Arşiv XML'lerinizden tek komutla gelir-gider ve KDV raporu.** Tamamen çevrimdışı çalışır: verileriniz bilgisayarınızdan çıkmaz.
 
 Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da entegratörden indirdikleri faturaları Excel'e elle geçiriyor. Faturacı bu XML'leri (UBL-TR) okur ve şunları çıkarır:
