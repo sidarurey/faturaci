@@ -15,6 +15,8 @@ Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da ent
 - En büyük müşteri ve tedarikçiler
 - **Kontroller:** mükerrer faturalar (aynı ETTN), döviz faturaları, size ait olmayan faturalar, bozuk dosyalar,
   **hesabı tutmayan faturalar** (KDV × oran, matrah + vergi, ödenecek tutar) ve **geçersiz VKN/TCKN'ler**
+- **Reddedilen faturalar:** klasörde alıcının ret yanıtı da varsa o fatura hesaba katılmaz
+- **GİB örnekleriyle sınandı:** resmî UBL-TR paketlerindeki 41 örnek faturanın tamamı okunur; irsaliye ve yanıt gibi belgeler hata vermeden atlanır
 - **Gerçek dosyalarla uyumlu:** GİB zarfları (bir dosyada birden çok fatura), iç içe zip'ler, BOM'lu dosyalar
 - **Döviz faturaları** faturanın içindeki kurla TL'ye çevrilir. Kur bilgisi olmayan faturalar ayrıca listelenir
 - Grafikli, tek dosyalık **HTML rapor** (koyu tema destekli, yazdırılabilir)
@@ -93,10 +95,12 @@ Kelimeler kalem adlarında ve satıcı adında aranır; Türkçe büyük/küçü
 
 ## Kurallar
 
-- İade faturasını (`IADE`) malı geri veren alıcı düzenler. Bu yüzden size kesilen iade **gelirinizi**, sizin kestiğiniz iade **giderinizi** azaltır; KDV'si de aynı yönde düşülür.
+- İade faturasını (`IADE`, `TEVKIFATIADE`, `YTBIADE`, `YTBTEVKIFATIADE`) malı geri veren alıcı düzenler. Bu yüzden size kesilen iade **gelirinizi**, sizin kestiğiniz iade **giderinizi** azaltır; KDV'si de aynı yönde düşülür.
 - Satışta alıcının tevkif ettiği KDV, ödenecek KDV'den düşülür.
 - Alışta sizin tevkif ettiğiniz KDV "2 No.lu KDV" olarak ayrı gösterilir ve zamanında ödendiği varsayılarak indirilecek KDV'ye katılır.
 - Bir ayda indirilecek KDV fazlaysa fark sonraki aya devreder. `--ay` ya da `--baslangic` kullanırken önceki devri `--devreden` ile verin.
+- ÖTV, ÖİV, konaklama vergisi gibi KDV dışı vergiler ayrı listelenir; gelir ve gidere eklenmez.
+- Özel matrahlı faturalarda KDV tutarın içinde olabildiği için elle kontrol uyarısı verilir.
 - Döviz faturaları faturadaki `PricingExchangeRate` kuruyla TL'ye çevrilir. Kur yoksa TL toplamına katılmaz, ayrıca listelenir.
 - **Ödenecek KDV yalnızca tahmindir:** istisnalar ve indirimi kabul edilmeyen KDV hesaba katılmaz. Beyanname için mali müşavirinize danışın.
 
@@ -107,6 +111,8 @@ Kelimeler kalem adlarında ve satıcı adında aranır; Türkçe büyük/küçü
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
+
+GİB'in UBL-TR paketi sizde varsa örnekleriyle de sınayabilirsiniz: `GIB_PAKETI=/yol/xml PYTHONPATH=src python -m unittest discover -s tests`
 
 ### Yayınlama
 

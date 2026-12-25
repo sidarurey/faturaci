@@ -72,9 +72,11 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
 
     kategori = [["Gider kategorisi", "Matrah (TL)"]] + [[k, v] for k, v in r.kategoriler.items()]
 
-    oranlar = [["Yön", "KDV oranı (%)", "Matrah", "KDV"]]
+    oranlar = [["Yön", "KDV oranı (%) / diğer vergi", "Matrah", "Vergi"]]
     for (yon, oran), (m, k) in r.oranlar.items():
         oranlar.append(["Satış" if yon == "gelir" else "Alış", oran, m, k])
+    for (yon, ad), t in r.diger_vergiler.items():
+        oranlar.append(["Satış" if yon == "gelir" else "Alış", ad, None, t])
 
     fat = [["Tarih", "Fatura No", "ETTN", "Yön", "Tip", "Karşı taraf", "VKN/TCKN", "Para birimi", "Kur",
             "Matrah (TL)", "KDV (TL)", "Tevkifat (TL)", "Ödenecek (TL)", "Kategori", "Dosya"]]
@@ -90,6 +92,8 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
 
     uyari = [["Tür", "Fatura", "Açıklama"]]
     uyari += [["Mükerrer", b.no, f"{a.kaynak} ile aynı"] for a, b in r.mukerrer]
+    uyari += [["Reddedildi", f.no, y.aciklama or "alıcı reddetti, hesaba katılmadı"] for f, y in r.reddedilen]
+    uyari += [["Fatura değil", "", f"{b.tur}: {b.kaynak}"] for b in r.baska]
     uyari += [["Kursuz döviz", f.no, f"{f.odenecek} {f.para_birimi} TL toplamına katılmadı"] for f in r.doviz]
     uyari += [["Tutarsız", f.no, "; ".join(s)] for f, s in r.tutarsiz]
     uyari += [["İlgisiz", f.no, f.kaynak] for f in r.ilgisiz]

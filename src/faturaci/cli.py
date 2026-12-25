@@ -11,9 +11,9 @@ from pathlib import Path
 from . import __version__
 from .disa_aktar import csv_yaz, html_yaz
 from .excel import xlsx_yaz
-from .okuyucu import Fatura, FaturaHatasi, dosyalari_oku
+from .okuyucu import Toplanan, dosyalari_oku
 from .dogrula import vkn_gecerli
-from .rapor import karsilastirma, rapor_olustur, tl
+from .rapor import karsilastirma, rapor_olustur, tl, tutar_oku
 
 
 def _tarih_mi(s: str) -> bool:
@@ -92,13 +92,12 @@ def main(argv: list[str] | None = None) -> int:
                 p.error(f"Bulunamadı: {k}")
         return 0
 
-    faturalar: list[Fatura] = []
-    hatalar: list[str] = []
+    toplanan = Toplanan()
     for k in a.kaynak:
         if not Path(k).exists():
             p.error(f"Bulunamadı: {k}")
-        for sonuc in dosyalari_oku(k):
-            (hatalar.append(str(sonuc)) if isinstance(sonuc, FaturaHatasi) else faturalar.append(sonuc))
+        toplanan.ekle(dosyalari_oku(k))
+    faturalar, hatalar = toplanan.faturalar, toplanan.hatalar
 
     for ad, deger in (("--baslangic", a.baslangic), ("--bitis", a.bitis)):
         if deger and not _tarih_mi(deger):
@@ -116,14 +115,11 @@ def main(argv: list[str] | None = None) -> int:
         kat = Kategorileyici.dosyadan(a.kategoriler) if a.kategoriler else Kategorileyici()
     except ValueError as e:
         p.error(str(e))
-    from decimal import Decimal, InvalidOperation
     try:
-        devreden = Decimal(a.devreden.replace(".", "").replace(",", ".") if "," in a.devreden else a.devreden)
-        if not devreden.is_finite() or devreden < 0:
-            raise InvalidOperation
-    except InvalidOperation:
+        devreden = tutar_oku(a.devreden)
+    except ValueError:
         p.error(f"--devreden sıfır ya da pozitif bir tutar olmalı: {a.devreden}")
-    r = rapor_olustur(faturalar, a.vkn, kat, devreden=devreden)
+    r = rapor_olustur(faturalar, a.vkn, kat, devreden=devreden, yanitlar=toplanan.yanitlar, baska=toplanan.baska)
     t = r.toplam
 
     if a.json:
@@ -137,6 +133,9 @@ def main(argv: list[str] | None = None) -> int:
                       for k, v in r.aylar.items()},
             "mukerrer": [b.kaynak for _, b in r.mukerrer],
             "doviz": [f.no for f in r.doviz],
+            "reddedilen": [f.no for f, _ in r.reddedilen],
+            "fatura_olmayan": {b.kaynak: b.tur for b in r.baska},
+            "diger_vergiler": [{"yon": y, "vergi": ad, "tutar": str(t)} for (y, ad), t in r.diger_vergiler.items()],
             "ilgisiz": [f.no for f in r.ilgisiz],
             "ceyrekler": {k["donem"]: {"gelir": str(k["ozet"].gelir_matrah), "gider": str(k["ozet"].gider_matrah),
                                        "kar": str(k["ozet"].kar),
@@ -166,9 +165,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  KDV    : {tl(t.odenecek_kdv):>20}  (ödenecek, tahmini; sonraki aya devreden {tl(t.devreden_kdv)})")
     if t.kdv2:
         print(f"  KDV2   : {tl(t.kdv2):>20}  (tevkif ettiğiniz, 2 No.lu beyanname)")
-    uyari = len(r.mukerrer) + len(r.doviz) + len(r.ilgisiz) + len(r.tutarsiz) + len(hatalar)
+    uyari = len(r.mukerrer) + len(r.doviz) + len(r.ilgisiz) + len(r.reddedilen) + len(r.tutarsiz) + len(hatalar)
     if uyari:
         print(f"  ⚠ {uyari} uyarı var — rapordaki 'Kontroller' bölümüne bakın.")
+    if r.baska:
+        print(f"  {len(r.baska)} belge fatura değil (irsaliye, yanıt vb.), atlandı.")
     print(f"Rapor: {html_yol.resolve()}")
     print(f"Excel: {(cikti / 'rapor.xlsx').resolve()}")
     if a.ac:

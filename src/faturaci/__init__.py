@@ -1,2 +1,2 @@
 """Faturacı — e-Fatura / e-Arşiv XML'lerinden çevrimdışı gelir-gider ve KDV raporu."""
-__version__ = "1.2.0"
+__version__ = "1.3.0"

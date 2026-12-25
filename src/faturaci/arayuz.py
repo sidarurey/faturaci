@@ -15,8 +15,8 @@ from pathlib import Path
 from .disa_aktar import html_yaz
 from .dogrula import vkn_gecerli
 from .excel import xlsx_yaz
-from .okuyucu import FaturaHatasi, bayt_oku
-from .rapor import rapor_olustur
+from .okuyucu import Toplanan, bayt_oku
+from .rapor import rapor_olustur, tutar_oku
 
 AZAMI_BOYUT = 200 * 1024 * 1024  # 200 MB
 
@@ -31,10 +31,11 @@ label{display:block;font-weight:600;margin:20px 0 6px}
 input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid var(--cizgi);border-radius:8px;background:var(--kart);color:var(--yazi)}
 #alan{margin-top:20px;border:2px dashed var(--cizgi);border-radius:14px;padding:40px 20px;text-align:center;background:var(--kart);cursor:pointer}
 #alan.ustunde{border-color:var(--vurgu)}button{margin-top:20px;width:100%;font:inherit;font-weight:600;padding:12px;border:0;border-radius:10px;background:var(--vurgu);color:#fff;cursor:pointer}
-button:disabled{opacity:.5;cursor:default}#durum{min-height:1.5em;margin-top:12px}.hata{color:#c2573a}small{color:var(--soluk)}
+button:disabled{opacity:.5;cursor:default}#durum{min-height:1.5em;margin-top:12px}.hata{color:#c2573a}a{color:var(--vurgu)}@media(prefers-color-scheme:dark){a{color:#6cc39a}.hata{color:#e58468}}small{color:var(--soluk)}
 </style></head><body><main>
 <h1>Faturacı</h1><p>e-Fatura / e-Arşiv XML'lerini veya GİB'den indirdiğiniz .zip dosyalarını bırakın. Hiçbir veri bu bilgisayardan çıkmaz.</p>
 <label for="vkn">VKN / TCKN'niz</label><input id="vkn" type="text" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="1234567890">
+<label for="devreden">Önceki aydan devreden KDV <small>(isteğe bağlı)</small></label><input id="devreden" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00">
 <div id="alan" tabindex="0" role="button">Dosyaları buraya sürükleyin<br><small>ya da seçmek için tıklayın</small></div>
 <input id="dosya" type="file" multiple accept=".xml,.zip" hidden>
 <button id="git" disabled>Rapor oluştur</button><div id="durum" role="status"></div>
@@ -51,7 +52,7 @@ $('alan').addEventListener('drop',e=>ekle(e.dataTransfer.files));
 const b64=f=>new Promise((ok,hata)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=hata;r.readAsDataURL(f)});
 $('git').onclick=async()=>{$('git').disabled=true;$('durum').className='';$('durum').textContent='Okunuyor…';
  try{const veri=await Promise.all(dosyalar.map(async f=>({ad:f.name,icerik:await b64(f)})));
-  const y=await fetch('/rapor',{method:'POST',headers:{'Content-Type':'application/json','X-Token':TOKEN},body:JSON.stringify({vkn:$('vkn').value,dosyalar:veri})});
+  const y=await fetch('/rapor',{method:'POST',headers:{'Content-Type':'application/json','X-Token':TOKEN},body:JSON.stringify({vkn:$('vkn').value,devreden:$('devreden').value,dosyalar:veri})});
   const j=await y.json();if(!y.ok)throw new Error(j.hata);
   $('durum').innerHTML=`${j.ozet} · <a href="/indir/${j.id}/rapor.xlsx">Excel'i indir</a>`;window.open('/indir/'+j.id+'/rapor.html','_blank');
  }catch(e){$('durum').className='hata';$('durum').textContent=e.message}finally{yenile()}};
@@ -110,14 +111,19 @@ def isleyici_olustur(token: str, depo: Path):
             if not vkn_gecerli(vkn):
                 return self._json(400, {"hata": f"{vkn} geçerli bir VKN/TCKN değil"})
 
-            faturalar, hatalar = [], []
+            try:
+                devreden = tutar_oku(str(istek.get("devreden") or "0"))
+            except ValueError:
+                return self._json(400, {"hata": "Devreden KDV sıfır ya da pozitif bir tutar olmalı"})
+
+            t = Toplanan()
             for d in dosyalar:
-                for sonuc in bayt_oku(d["ad"], base64.b64decode(d["icerik"])):
-                    (hatalar.append(str(sonuc)) if isinstance(sonuc, FaturaHatasi) else faturalar.append(sonuc))
+                t.ekle(bayt_oku(d["ad"], base64.b64decode(d["icerik"])))
+            faturalar, hatalar = t.faturalar, t.hatalar
             if not faturalar:
                 return self._json(400, {"hata": "Hiç fatura okunamadı"})
 
-            r = rapor_olustur(faturalar, vkn)
+            r = rapor_olustur(faturalar, vkn, devreden=devreden, yanitlar=t.yanitlar, baska=t.baska)
             kimlik = secrets.token_hex(8)
             klasor = depo / kimlik
             klasor.mkdir()

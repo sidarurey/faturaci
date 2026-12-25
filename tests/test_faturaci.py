@@ -154,7 +154,7 @@ class GercekDosyalar(unittest.TestCase):
 
     def test_fatura_olmayan_xml(self):
         from faturaci.okuyucu import bayt_oku
-        [h] = list(bayt_oku("a.xml", b"<ApplicationResponse/>"))
+        [h] = list(bayt_oku("a.xml", b"<baska/>"))
         self.assertIsInstance(h, FaturaHatasi)
 
 
@@ -281,6 +281,85 @@ class VergiMantigi(unittest.TestCase):
             self.assertEqual(y.status, 403); self.assertNotIn(b"gizli", y.read())
         finally:
             s.shutdown(); s.server_close()
+
+
+class GibPaketi(unittest.TestCase):
+    """GİB'in resmî UBL-TR örnekleriyle sınarken bulunan durumlar."""
+    VKN = "1234567890"
+
+    def _xml(self, tip="SATIS", tutar="1000", **k):
+        from ornek_uret import fatura_xml, BIZ, MUSTERI_A
+        return fatura_xml("ABC2026000000001", "aaaa-1", "2026-01-05", k.pop("satici", BIZ), k.pop("alici", MUSTERI_A),
+                          [("x", 1, tutar)], tip=tip, **k)
+
+    def _rapor(self, *belgeler, vkn=VKN):
+        from faturaci.okuyucu import Toplanan, bayt_oku
+        t = Toplanan()
+        for i, b in enumerate(belgeler):
+            t.ekle(bayt_oku(f"{i}.xml", b.encode()))
+        self.assertEqual(t.hatalar, [])
+        return rapor_olustur(t.faturalar, vkn, yanitlar=t.yanitlar, baska=t.baska)
+
+    def _yanit(self, kod, belge, gonderen="9876543217"):
+        return f"""<ApplicationResponse xmlns="urn:oasis:names:specification:ubl:schema:xsd:ApplicationResponse-2"
+          xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+          xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+          <cac:SenderParty><cac:PartyIdentification><cbc:ID schemeID="VKN">{gonderen}</cbc:ID></cac:PartyIdentification></cac:SenderParty>
+          <cac:DocumentResponse><cac:Response><cbc:ResponseCode>{kod}</cbc:ResponseCode></cac:Response>
+          <cac:DocumentReference><cbc:ID>{belge}</cbc:ID></cac:DocumentReference></cac:DocumentResponse></ApplicationResponse>"""
+
+    def test_butun_iade_tipleri(self):
+        for tip in ("IADE", "TEVKIFATIADE", "YTBIADE", "YTBTEVKIFATIADE"):
+            t = self._rapor(self._xml(tip)).toplam
+            self.assertEqual((t.gelir_matrah, t.gider_matrah), (0, -1000), tip)
+
+    def test_reddedilen_fatura_sayilmaz(self):
+        for belge in ("AAAA-1", "ABC2026000000001"):
+            r = self._rapor(self._xml(), self._yanit("RED", belge))
+            self.assertEqual((len(r.reddedilen), r.toplam.gelir_matrah), (1, 0))
+        self.assertEqual(self._rapor(self._xml(), self._yanit("KABUL", "aaaa-1")).toplam.gelir_matrah, 1000)
+        # yanıtı faturanın alıcısı vermemişse dikkate alınmaz
+        self.assertEqual(self._rapor(self._xml(), self._yanit("RED", "aaaa-1", "1111111114")).toplam.gelir_matrah, 1000)
+
+    def test_tahsil_edilmeyen_istisna_kdvsi(self):
+        x = self._xml("YTBISTISNA").replace(">1200.00</cbc:TaxInclusiveAmount>", ">1000.00</cbc:TaxInclusiveAmount>") \
+            .replace(">1200.00</cbc:PayableAmount>", ">1000.00</cbc:PayableAmount>")
+        r = self._rapor(x)
+        self.assertEqual((r.toplam.hesaplanan_kdv, r.tutarsiz), (0, []))
+        self.assertEqual(list(r.oranlar.values()), [[1000, 0]])
+
+    def test_trl_dovizde_sayilmaz(self):
+        self.assertEqual(self._rapor(self._xml(para="TRL")).toplam.gelir_matrah, 1000)
+
+    def test_yazilmamis_oran_tutardan_bulunur(self):
+        r = self._rapor(self._xml().replace("<cbc:Percent>20</cbc:Percent>", ""))
+        self.assertEqual(list(r.oranlar), [("gelir", Decimal(20))])
+
+    def test_kdv_disi_vergi_ayri_toplanir(self):
+        x = self._xml().replace("<cbc:Name>KDV</cbc:Name><cbc:TaxTypeCode>0015<", "<cbc:Name>ÖİV</cbc:Name><cbc:TaxTypeCode>4080<")
+        r = self._rapor(x)
+        self.assertEqual((r.diger_vergiler, r.toplam.hesaplanan_kdv), ({("gelir", "ÖİV"): 200}, 0))
+
+    def test_irsaliye_hata_degildir(self):
+        r = self._rapor("\n<DespatchAdvice/>", self._xml())
+        self.assertEqual([b.tur for b in r.baska], ["e-İrsaliye"])
+
+    def test_tutar_oku(self):
+        from faturaci.rapor import tutar_oku
+        for g, b in (("1.250,50", "1250.50"), ("1250.50", "1250.50"), ("1.250", "1250"), ("0", "0")):
+            self.assertEqual(tutar_oku(g), Decimal(b))
+        for kotu in ("-5", "abc", "nan", ""):
+            with self.assertRaises(ValueError):
+                tutar_oku(kotu)
+
+    @unittest.skipUnless(__import__("os").environ.get("GIB_PAKETI"), "GIB_PAKETI=<GİB örnek XML klasörü> ile çalışır")
+    def test_resmi_paket(self):
+        import os
+        from faturaci.okuyucu import Toplanan
+        t = Toplanan().ekle(dosyalari_oku(os.environ["GIB_PAKETI"]))
+        self.assertTrue(t.faturalar)
+        for f in t.faturalar:
+            self.assertTrue(f.tarih and f.satici_vkn and f.odenecek, f.kaynak)
 
 
 class SadeOranTest(unittest.TestCase):

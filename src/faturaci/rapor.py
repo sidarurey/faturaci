@@ -1,13 +1,15 @@
 """Faturalardan aylık gelir/gider ve KDV özeti üretir."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from typing import Iterable
 
 from .dogrula import fatura_denetle, sade_oran
 from .kategori import Kategorileyici
-from .okuyucu import Fatura
+from .okuyucu import BaskaBelge, Fatura, UygulamaYaniti
 
 SIFIR = Decimal(0)
 
@@ -47,6 +49,9 @@ class Rapor:
     doviz: list[Fatura] = field(default_factory=list)
     kategoriler: dict[str, Decimal] = field(default_factory=dict)
     fatura_kategori: dict[int, str] = field(default_factory=dict)  # id(fatura) -> kategori
+    reddedilen: list[tuple[Fatura, UygulamaYaniti]] = field(default_factory=list)
+    baska: list[BaskaBelge] = field(default_factory=list)
+    diger_vergiler: dict[tuple[str, str], Decimal] = field(default_factory=dict)  # (yön, vergi adı) -> tutar
     kurla_cevrilen: list[Fatura] = field(default_factory=list)
     tutarsiz: list[tuple[Fatura, list[str]]] = field(default_factory=list)
     islenen: list[tuple[Fatura, str]] = field(default_factory=list)  # (fatura, "gelir"|"gider")
@@ -83,8 +88,10 @@ class Rapor:
 
 
 def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategorileyici | None = None,
-                  devreden: Decimal = SIFIR) -> Rapor:
-    r = Rapor(vkn=vkn)
+                  devreden: Decimal = SIFIR, yanitlar: Iterable[UygulamaYaniti] = (),
+                  baska: Iterable[BaskaBelge] = ()) -> Rapor:
+    r = Rapor(vkn=vkn, baska=list(baska))
+    retler = [y for y in yanitlar if y.kod == "RED"]
     kat = kategorileyici or Kategorileyici()
     kats: dict[str, Decimal] = defaultdict(Decimal)
     gorulen: dict[str, Fatura] = {}
@@ -102,7 +109,14 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategoriley
         if yon is None:
             r.ilgisiz.append(f)
             continue
-        if f.para_birimi not in ("TRY", "TL"):
+        # Yanıt faturayı ETTN'siyle ya da numarasıyla gösterir. Numara tek başına yetmez: başka firmanın
+        # aynı numaralı faturasıyla karışmaması için yanıtı verenin faturanın alıcısı olması aranır.
+        ret = next((y for y in retler if y.gonderen_vkn == f.alici_vkn
+                    and y.belge.lower() in (f.ettn.lower(), f.no.lower())), None)
+        if ret:
+            r.reddedilen.append((f, ret))
+            continue
+        if f.para_birimi not in ("TRY", "TL", "TRL"):
             if f.kur == 1:
                 # Faturada kur yok: TL toplamına katmıyoruz, ayrıca listelenir.
                 r.doviz.append(f)
@@ -119,10 +133,14 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategoriley
         a = r.aylar.setdefault(ay, AyOzeti(ay=ay))
         a.fatura_sayisi += 1
         for v in f.vergiler:
-            if v.kod == "0015":
+            if v.kod != "0015":
+                if v.tutar:
+                    k = (yon, v.ad or v.kod)
+                    r.diger_vergiler[k] = r.diger_vergiler.get(k, SIFIR) + isaret * f.tl(v.tutar)
+            else:
                 k = r.oranlar.setdefault((yon, sade_oran(v.oran)), [SIFIR, SIFIR])
                 k[0] += isaret * f.tl(v.matrah)
-                k[1] += isaret * f.tl(v.tutar)
+                k[1] += isaret * (SIFIR if f.kdv_tahsil_edilmedi else f.tl(v.tutar))
         if yon == "gelir":
             a.gelir_matrah += isaret * f.tl(f.matrah)
             a.hesaplanan_kdv += isaret * f.tl(f.kdv)
@@ -188,6 +206,20 @@ def yuzde(x: Decimal | None) -> str:
     if x is None:
         return "—"
     return ("+" if x > 0 else "") + f"{x}".replace(".", ",") + "%"
+
+
+def tutar_oku(s: str) -> Decimal:
+    """'1.250,50', '1250.50' ve '1.250' biçimlerini okur; negatifse ya da sayı değilse ValueError verir."""
+    s = s.strip().replace(" ", "")
+    if "," in s or re.fullmatch(r"\d{1,3}(\.\d{3})+", s):  # Türkçe yazım: nokta binlik ayırıcıdır
+        s = s.replace(".", "").replace(",", ".")
+    try:
+        d = Decimal(s)
+    except InvalidOperation:
+        raise ValueError(s) from None
+    if not d.is_finite() or d < 0:
+        raise ValueError(s)
+    return d
 
 
 def tl(x: Decimal) -> str:

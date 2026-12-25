@@ -45,15 +45,20 @@ def fatura_denetle(f: Fatura) -> list[str]:
     if f.kalemler:
         kalem_toplam = sum((k["tutar"] for k in f.kalemler), Decimal(0))
         # iskonto/artırım olabileceği için yalnızca kalemler matrahtan KÜÇÜKSE uyarırız
-        if kalem_toplam < f.matrah - TOLERANS:
+        if kalem_toplam + f.masraf < f.matrah - TOLERANS:
             sorunlar.append(f"kalem toplamı ({kalem_toplam}) matrahtan ({f.matrah}) küçük")
-    vergi = sum((v.tutar for v in f.vergiler), Decimal(0))
-    if f.vergiler_dahil and abs(f.matrah + vergi - f.vergiler_dahil) > TOLERANS:
+    vergi = sum((v.tutar for v in f.vergiler if v.kod != "0015"), Decimal(0)) + f.kdv
+    if f.tip == "OZELMATRAH":
+        sorunlar.append("özel matrah: KDV satış tutarının içinde olabilir, bu faturayı elle kontrol edin")
+    # stopaj (0003, 0011) toplama eklenmez, düşülür; bu faturalarda toplam denetlenmez
+    elif f.vergiler_dahil and not any(v.kod in ("0003", "0011") for v in f.vergiler) and abs(f.matrah + vergi - f.vergiler_dahil) > TOLERANS:
         sorunlar.append(f"matrah + vergiler ({f.matrah + vergi}) vergiler dahil tutarı ({f.vergiler_dahil}) tutmuyor")
     for v in f.vergiler:
-        if v.kod == "0015" and v.oran and abs(v.matrah * v.oran / 100 - v.tutar) > TOLERANS:
+        # tevkifatlı iadede yalnızca tevkif edilmeyen KDV yazılır; oran × matrah tutmaz
+        if v.kod == "0015" and v.oran and "TEVKIFATIADE" not in f.tip and abs(v.matrah * v.oran / 100 - v.tutar) > TOLERANS:
             sorunlar.append(f"%{sade_oran(v.oran)} KDV hesabı tutmuyor: {v.matrah} × %{sade_oran(v.oran)} ≠ {v.tutar}")
-    if f.odenecek and f.vergiler_dahil and abs(f.vergiler_dahil - f.tevkif_edilen_kdv - f.odenecek) > TOLERANS:
+    # komisyoncu faturasında ödenecekten hal rüsumu, navlun vb. düşülür
+    if f.odenecek and f.vergiler_dahil and "KOMISYONCU" not in f.tip and abs(f.vergiler_dahil - f.tevkif_edilen_kdv - f.odenecek) > TOLERANS:
         sorunlar.append(f"ödenecek tutar ({f.odenecek}) beklenenle ({f.vergiler_dahil - f.tevkif_edilen_kdv}) tutmuyor")
     if not f.tarih:
         sorunlar.append("tarih yok")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import html
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
@@ -65,7 +66,14 @@ def _oran_tablosu(r: Rapor) -> str:
         _tablo_satir(["Satış (hesaplanan)" if yon == "gelir" else "Alış (indirilecek)", f"%{oran}", tl(m), tl(k)])
         for (yon, oran), (m, k) in r.oranlar.items()
     )
-    return "<table class='duz'>" + _tablo_satir(["Yön", "Oran", "Matrah", "KDV"], True) + satirlar + "</table>"
+    tablo = "<table class='duz'>" + _tablo_satir(["Yön", "Oran", "Matrah", "KDV"], True) + satirlar + "</table>"
+    if r.diger_vergiler:
+        tablo += ("<table class='duz' style='margin-top:16px'>" + _tablo_satir(["Diğer vergiler", "Yön", "Tutar"], True)
+                  + "".join(_tablo_satir([html.escape(ad), "Satış" if yon == "gelir" else "Alış", tl(t)])
+                            for (yon, ad), t in r.diger_vergiler.items())
+                  + "</table><p class='bos' style='margin-top:8px;font-size:13px'>Bu vergiler gelir ve gider tutarlarına "
+                  "dahil değildir; gider yazılıp yazılamayacağı vergiye göre değişir.</p>")
+    return tablo
 
 
 def _fatura_listesi(r: Rapor) -> str:
@@ -145,6 +153,8 @@ def html_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
     uyarilar = []
     for a, b in r.mukerrer:
         uyarilar.append(f"Mükerrer fatura: <b>{e(a.no)}</b> ({e(a.kaynak)} ve {e(b.kaynak)}) — yalnızca bir kez sayıldı.")
+    for f, y in r.reddedilen:
+        uyarilar.append(f"Alıcı reddetti, hesaba katılmadı: <b>{e(f.no)}</b> {e(y.aciklama)}")
     for f in r.doviz:
         uyarilar.append(f"Döviz faturası TL toplamına katılmadı: <b>{e(f.no)}</b> {f.odenecek} {e(f.para_birimi)}")
     for f in r.kurla_cevrilen:
@@ -153,6 +163,9 @@ def html_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
         uyarilar.append(f"VKN {e(r.vkn)} bu faturada yok, atlandı: <b>{e(f.no)}</b> ({e(f.kaynak)})")
     for f, sorunlar in r.tutarsiz:
         uyarilar.append(f"Tutarsız fatura <b>{e(f.no)}</b>: " + "; ".join(e(x) for x in sorunlar))
+    if r.baska:
+        turler = Counter(b.tur for b in r.baska)
+        uyarilar.append("Fatura olmayan belgeler atlandı: " + ", ".join(f"{n} {e(t)}" for t, n in turler.items()))
     uyarilar += [f"Okunamadı: {e(h)}" for h in hatalar]
     uyari_html = ("<ul class='uyari'>" + "".join(f"<li>{u}</li>" for u in uyarilar) + "</ul>") if uyarilar \
         else "<p class='bos'>Sorun bulunmadı. ✓</p>"

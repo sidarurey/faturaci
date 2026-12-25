@@ -10,7 +10,7 @@ import zipfile
 from dataclasses import dataclass, field, asdict
 from decimal import Decimal
 from pathlib import Path
-from typing import Iterator
+from typing import Iterable, Iterator, Union
 
 NS = {
     "inv": "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",
@@ -30,8 +30,38 @@ VERGI_ADLARI = {
 }
 
 
+# GİB kod listesindeki (UBL-TR_Codelist) bütün iade tipleri
+IADE_TIPLERI = {"IADE", "TEVKIFATIADE", "YTBIADE", "YTBTEVKIFATIADE"}
+
+DIGER_BELGELER = {
+    "DespatchAdvice": "e-İrsaliye",
+    "ReceiptAdvice": "irsaliye yanıtı",
+    "ApplicationResponse": "uygulama/sistem yanıtı",
+    "CreditNote": "e-Müstahsil makbuzu ya da alacak dekontu",
+    "ProcessUserAccount": "kullanıcı açma belgesi",
+    "CancelUserAccount": "kullanıcı silme belgesi",
+}
+
+
 class FaturaHatasi(ValueError):
     """Dosya geçerli bir UBL-TR faturası değil."""
+
+
+@dataclass
+class UygulamaYaniti:
+    """Alıcının ticari faturaya verdiği yanıt (KABUL, RED, IADE)."""
+    kod: str
+    belge: str  # yanıtlanan faturanın ETTN'si ya da numarası
+    gonderen_vkn: str
+    aciklama: str = ""
+    kaynak: str = ""
+
+
+@dataclass
+class BaskaBelge:
+    """Geçerli ama fatura olmayan belge: hata değildir, yalnızca hesaba girmez."""
+    tur: str
+    kaynak: str = ""
 
 
 @dataclass
@@ -62,6 +92,7 @@ class Fatura:
     tevkifatlar: list[VergiSatiri] = field(default_factory=list)
     kalemler: list[dict] = field(default_factory=list)
     kaynak: str = ""
+    masraf: Decimal = Decimal(0)  # ChargeTotalAmount (navlun, sigorta...)
     kur: Decimal = Decimal(1)  # 1 birim döviz = kur TL (faturadaki PricingExchangeRate)
 
     def tl(self, x: Decimal) -> Decimal:
@@ -69,7 +100,14 @@ class Fatura:
 
     @property
     def kdv(self) -> Decimal:
+        if self.kdv_tahsil_edilmedi:
+            return Decimal(0)
         return sum((v.tutar for v in self.vergiler if v.kod == "0015"), Decimal(0))
+
+    @property
+    def kdv_tahsil_edilmedi(self) -> bool:
+        """Yatırım teşvik istisnasında KDV bilgi olarak yazılır ama toplama eklenmez."""
+        return self.tip in ("ISTISNA", "YTBISTISNA") and self.vergiler_dahil == self.matrah
 
     @property
     def tevkif_edilen_kdv(self) -> Decimal:
@@ -77,7 +115,7 @@ class Fatura:
 
     @property
     def iade_mi(self) -> bool:
-        return self.tip == "IADE"
+        return self.tip in IADE_TIPLERI
 
     @property
     def isaret(self) -> int:
@@ -127,8 +165,8 @@ def _metin(el, yol: str, varsayilan: str = "") -> str:
 def _sayi(el, yol: str) -> Decimal:
     t = _metin(el, yol)
     try:
-        if t and "," in t and "." not in t:
-            t = t.replace(",", ".")
+        if "," in t:  # "1,234.56" (GİB kurda binlik virgüle izin verir) ya da "1234,56"
+            t = t.replace(",", "") if "." in t else t.replace(",", ".")
         return Decimal(t) if t else Decimal(0)
     except Exception as e:
         raise FaturaHatasi(f"Sayı okunamadı: {yol}={t!r}") from e
@@ -156,15 +194,10 @@ def _vergi_satirlari(kok, etiket: str) -> list[VergiSatiri]:
         for alt in toplam.findall("cac:TaxSubtotal", NS):
             kod = _metin(alt, "cac:TaxCategory/cac:TaxScheme/cbc:TaxTypeCode")
             ad = _metin(alt, "cac:TaxCategory/cac:TaxScheme/cbc:Name") or VERGI_ADLARI.get(kod, kod)
-            sonuc.append(
-                VergiSatiri(
-                    kod=kod,
-                    ad=VERGI_ADLARI.get(kod, ad),
-                    oran=_sayi(alt, "cbc:Percent"),
-                    matrah=_sayi(alt, "cbc:TaxableAmount"),
-                    tutar=_sayi(alt, "cbc:TaxAmount"),
-                )
-            )
+            oran, matrah, tutar = (_sayi(alt, f"cbc:{x}") for x in ("Percent", "TaxableAmount", "TaxAmount"))
+            if not _metin(alt, "cbc:Percent") and matrah and tutar:
+                oran = (tutar / matrah * 100).quantize(Decimal(1))  # oran yazılmamışsa tutardan bulunur
+            sonuc.append(VergiSatiri(kod=kod, ad=ad, oran=oran, matrah=matrah, tutar=tutar))
     return sonuc
 
 
@@ -177,9 +210,22 @@ FATURA_ETIKETI = f"{{{NS['inv']}}}Invoice"
 
 
 def xml_coklu_oku(veri: bytes, kaynak: str = "") -> list[Fatura]:
+    """Yalnızca faturaları döndürür; dosyada fatura yoksa FaturaHatasi verir."""
+    faturalar = [x for x in belgeleri_oku(veri, kaynak) if isinstance(x, Fatura)]
+    if not faturalar:
+        raise FaturaHatasi(f"{kaynak}: içinde UBL fatura yok")
+    return faturalar
+
+
+def _yerel_ad(el) -> str:
+    return el.tag.rsplit("}", 1)[-1]
+
+
+def belgeleri_oku(veri: bytes, kaynak: str = "") -> list[Fatura | UygulamaYaniti | BaskaBelge]:
     """Tek fatura ya da içinde birden çok fatura taşıyan GİB zarfı (StandardBusinessDocument)."""
     if veri[:3] == b"\xef\xbb\xbf":
         veri = veri[3:]
+    veri = veri.lstrip(b" \t\r\n")  # bazı dosyalarda XML bildiriminden önce boş satır var
     try:
         kok = ET.fromstring(veri)
     except ET.ParseError as e:
@@ -188,13 +234,35 @@ def xml_coklu_oku(veri: bytes, kaynak: str = "") -> list[Fatura]:
         return [_fatura_kur(kok, kaynak)]
     bulunan = list(kok.iter(FATURA_ETIKETI))
     if not bulunan:
+        yanitlar = [y for el in kok.iter() if _yerel_ad(el) == "ApplicationResponse" for y in _yanit_kur(el, kaynak)]
+        if yanitlar:
+            return yanitlar
+        for el in kok.iter():
+            if _yerel_ad(el) in DIGER_BELGELER:
+                return [BaskaBelge(DIGER_BELGELER[_yerel_ad(el)], kaynak)]
         raise FaturaHatasi(f"{kaynak}: içinde UBL fatura yok (kök: {kok.tag.split('}')[-1]})")
     return [_fatura_kur(f, f"{kaynak}#{i + 1}" if len(bulunan) > 1 else kaynak) for i, f in enumerate(bulunan)]
+
+
+def _yanit_kur(kok, kaynak: str) -> list[UygulamaYaniti]:
+    gonderen, _ = _taraf(kok.find("cac:SenderParty", NS))
+    sonuc = []
+    for d in kok.findall("cac:DocumentResponse", NS):
+        kod = _metin(d, "cac:Response/cbc:ResponseCode").upper()
+        belge = _metin(d, "cac:DocumentReference/cbc:ID")
+        if kod in ("KABUL", "RED", "IADE") and belge:
+            aciklama = _metin(d, "cac:LineResponse/cac:Response/cbc:Description") or _metin(d, "cac:Response/cbc:Description")
+            sonuc.append(UygulamaYaniti(kod, belge, gonderen, aciklama, kaynak))
+    return sonuc
 
 
 def _fatura_kur(kok, kaynak: str) -> Fatura:
     satici_vkn, satici_ad = _taraf(kok.find("cac:AccountingSupplierParty/cac:Party", NS))
     alici_vkn, alici_ad = _taraf(kok.find("cac:AccountingCustomerParty/cac:Party", NS))
+    profil = _metin(kok, "cbc:ProfileID").upper()
+    if profil == "IHRACAT":  # alıcı alanında Gümrük Bakanlığı yazar; gerçek müşteri BuyerCustomerParty'dedir
+        gercek = kok.find("cac:BuyerCustomerParty/cac:Party", NS)
+        alici_ad = _metin(gercek, "cac:PartyLegalEntity/cbc:RegistrationName") or _taraf(gercek)[1] or alici_ad
     tutar = kok.find("cac:LegalMonetaryTotal", NS)
 
     kalemler = []
@@ -212,7 +280,7 @@ def _fatura_kur(kok, kaynak: str) -> Fatura:
         no=_metin(kok, "cbc:ID"),
         ettn=_metin(kok, "cbc:UUID"),
         tarih=_metin(kok, "cbc:IssueDate"),
-        profil=_metin(kok, "cbc:ProfileID"),
+        profil=profil,
         tip=_metin(kok, "cbc:InvoiceTypeCode", "SATIS").upper(),
         para_birimi=_metin(kok, "cbc:DocumentCurrencyCode", "TRY"),
         satici_vkn=satici_vkn,
@@ -226,11 +294,35 @@ def _fatura_kur(kok, kaynak: str) -> Fatura:
         tevkifatlar=_vergi_satirlari(kok, "cac:WithholdingTaxTotal"),
         kalemler=kalemler,
         kaynak=kaynak,
+        masraf=_sayi(tutar, "cbc:ChargeTotalAmount"),
         kur=_sayi(kok, "cac:PricingExchangeRate/cbc:CalculationRate") or Decimal(1),
     )
 
 
-def bayt_oku(ad: str, veri: bytes, derinlik: int = 0) -> Iterator[Fatura | FaturaHatasi]:
+Sonuc = Union[Fatura, UygulamaYaniti, BaskaBelge, FaturaHatasi]
+
+
+@dataclass
+class Toplanan:
+    faturalar: list[Fatura] = field(default_factory=list)
+    yanitlar: list[UygulamaYaniti] = field(default_factory=list)
+    baska: list[BaskaBelge] = field(default_factory=list)
+    hatalar: list[str] = field(default_factory=list)
+
+    def ekle(self, sonuclar: Iterable[Sonuc]) -> "Toplanan":
+        for s in sonuclar:
+            if isinstance(s, Fatura):
+                self.faturalar.append(s)
+            elif isinstance(s, UygulamaYaniti):
+                self.yanitlar.append(s)
+            elif isinstance(s, BaskaBelge):
+                self.baska.append(s)
+            else:
+                self.hatalar.append(str(s))
+        return self
+
+
+def bayt_oku(ad: str, veri: bytes, derinlik: int = 0) -> Iterator[Sonuc]:
     """Bir XML'i ya da (iç içe olabilen) bir zip'i baytlarından okur."""
     if ad.lower().endswith(".zip"):
         if derinlik > 3:
@@ -245,12 +337,12 @@ def bayt_oku(ad: str, veri: bytes, derinlik: int = 0) -> Iterator[Fatura | Fatur
             yield FaturaHatasi(f"{ad}: zip bozuk ({e})")
         return
     try:
-        yield from xml_coklu_oku(veri, ad)
+        yield from belgeleri_oku(veri, ad)
     except FaturaHatasi as e:
         yield e
 
 
-def dosyalari_oku(yol: str | Path) -> Iterator[Fatura | FaturaHatasi]:
+def dosyalari_oku(yol: str | Path) -> Iterator[Sonuc]:
     """Bir dosyayı, klasörü (alt klasörler dahil) veya .zip arşivini (iç içe dahil) tarar.
 
     Okunamayan dosyalar FaturaHatasi olarak döner; tarama durmaz.
