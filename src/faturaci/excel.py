@@ -56,10 +56,12 @@ def _sayfa(satirlar: list[list]) -> str:
 
 
 def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
-    ozet = [["Ay", "Gelir", "Gider", "Kâr", "Hesaplanan KDV", "Tevkifat", "İndirilecek KDV", "Net KDV", "Fatura"]]
+    ozet = [["Ay", "Gelir", "Gider", "Kâr", "Hesaplanan KDV", "Tevkifat", "İndirilecek KDV",
+             "Önceki aydan devir", "Ödenecek KDV", "Devreden KDV", "2 No.lu KDV", "Fatura"]]
     for a in list(r.aylar.values()) + [r.toplam]:
         ozet.append([a.ay, a.gelir_matrah, a.gider_matrah, a.kar, a.hesaplanan_kdv, a.tevkifat,
-                     a.indirilecek_kdv, a.net_kdv, a.fatura_sayisi])
+                     a.indirilecek_kdv, a.onceki_devir if a.ay != "TOPLAM" else None,
+                     a.odenecek_kdv, a.devreden_kdv, a.kdv2, a.fatura_sayisi])
 
     ceyrek = [["Dönem", "Gelir", "Gider", "Kâr", "Hesaplanan KDV", "İndirilecek KDV", "Fatura",
                "Gelir değişimi % (önceki çeyrek)", "Kâr değişimi % (önceki çeyrek)", "Gelir değişimi % (geçen yıl)"]]
@@ -67,9 +69,6 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
         a = k["ozet"]
         ceyrek.append([a.ay, a.gelir_matrah, a.gider_matrah, a.kar, a.hesaplanan_kdv, a.indirilecek_kdv, a.fatura_sayisi,
                        k["onceki"]["gelir"], k["onceki"]["kar"], k["gecen_yil"]["gelir"]])
-
-    babs = [["Ay", "Form", "Unvan", "VKN/TCKN", "Belge sayısı", "Matrah (TL, KDV hariç)"]]
-    babs += [[b.ay, b.form, b.unvan, b.vkn, b.belge_sayisi, b.matrah] for b in r.babs]
 
     kategori = [["Gider kategorisi", "Matrah (TL)"]] + [[k, v] for k, v in r.kategoriler.items()]
 
@@ -81,9 +80,10 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
             "Matrah (TL)", "KDV (TL)", "Tevkifat (TL)", "Ödenecek (TL)", "Kategori", "Dosya"]]
     for f, yon in sorted(r.islenen, key=lambda x: x[0].tarih):
         gelir = yon == "gelir"
-        isaret = -1 if f.iade_mi else 1
+        isaret = f.isaret
+        karsi_vkn, karsi_ad = f.karsi_taraf(r.vkn)
         fat.append([f.tarih, f.no, f.ettn, "Gelir" if gelir else "Gider", f.tip,
-                    f.alici_ad if gelir else f.satici_ad, f.alici_vkn if gelir else f.satici_vkn,
+                    karsi_ad, karsi_vkn,
                     f.para_birimi, f.kur, isaret * f.tl(f.matrah), isaret * f.tl(f.kdv),
                     isaret * f.tl(f.tevkif_edilen_kdv), isaret * f.tl(f.odenecek),
                     r.fatura_kategori.get(id(f), ""), f.kaynak])
@@ -95,7 +95,7 @@ def xlsx_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
     uyari += [["İlgisiz", f.no, f.kaynak] for f in r.ilgisiz]
     uyari += [["Okunamadı", "", h] for h in hatalar]
 
-    sayfalar = [("Özet", ozet), ("Çeyrekler", ceyrek), ("KDV Oranları", oranlar), ("Gider Kategorileri", kategori), ("Ba-Bs", babs), ("Faturalar", fat), ("Uyarılar", uyari)]
+    sayfalar = [("Özet", ozet), ("Çeyrekler", ceyrek), ("KDV Oranları", oranlar), ("Gider Kategorileri", kategori), ("Faturalar", fat), ("Uyarılar", uyari)]
     with zipfile.ZipFile(hedef, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'

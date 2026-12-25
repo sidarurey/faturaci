@@ -77,8 +77,14 @@ FATURALAR = {
                        [("Sunucu kirası", 1, "3000")], {}),
     "alis-bulut-kasim.xml": ("HBH2026000000102", "b2000000-0000-4000-8000-000000000102", "2026-11-01", TEDARIKCI, BIZ,
                              [("Sunucu kirası", 1, "3000"), ("Yedekleme", 1, "500")], {}),
-    "iade-kasim.xml": ("ORN2026000000004", "a1000000-0000-4000-8000-000000000004", "2026-11-25", BIZ, MUSTERI_A,
+    # İadeyi malı/hizmeti geri veren alıcı düzenler: müşterinin bize kestiği iade satışımızı azaltır
+    "satistan-iade.xml": ("DNM2026000000004", "a1000000-0000-4000-8000-000000000004", "2026-11-25", MUSTERI_A, BIZ,
                        [("Bakım hizmeti iadesi", 1, "7500")], {"tip": "IADE"}),
+    # bizim tedarikçiye kestiğimiz iade giderimizi azaltır
+    "alistan-iade.xml": ("ORN2026000000007", "a1000000-0000-4000-8000-000000000007", "2026-11-26", BIZ, TEDARIKCI,
+                         [("Yedekleme iadesi", 1, "500")], {"tip": "IADE"}),
+    "alis-tevkifatli.xml": ("HBH2026000000104", "b2000000-0000-4000-8000-000000000104", "2026-11-27", TEDARIKCI, BIZ,
+                            [("Temizlik hizmeti", 1, "10000")], {"tip": "TEVKIFAT", "tevkifat_orani": 9}),
     "doviz.xml": ("ORN2026000000005", "a1000000-0000-4000-8000-000000000005", "2026-11-28", BIZ, MUSTERI_A,
                   [("Export service", 1, "1000")], {"para": "USD", "kdv_orani": 0}),
     "doviz-kurlu.xml": ("ORN2026000000006", "a1000000-0000-4000-8000-000000000006", "2026-12-10", BIZ, MUSTERI_A,

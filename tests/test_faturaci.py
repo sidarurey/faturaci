@@ -15,20 +15,20 @@ class T(unittest.TestCase):
         cls.f = [x for x in s if not isinstance(x, FaturaHatasi)]
         cls.h = [x for x in s if isinstance(x, FaturaHatasi)]
         cls.r = rapor_olustur(cls.f, "1234567890")
-    def test_okuma(self): self.assertEqual(len(self.h), 1); self.assertEqual(len(self.f), 11)
+    def test_okuma(self): self.assertEqual(len(self.h), 1); self.assertEqual(len(self.f), 13)
     def test_kontroller(self):
         self.assertEqual(len(self.r.mukerrer), 1); self.assertEqual(len(self.r.doviz), 1); self.assertEqual(len(self.r.ilgisiz), 1)
     def test_kasim(self):
         k = self.r.aylar["2026-11"]
         self.assertEqual(k.gelir_matrah, Decimal("59500"))  # 27000 + 40000 - 7500 iade
         self.assertEqual(k.tevkifat, Decimal("5600.00"))
-        self.assertEqual(k.gider_matrah, Decimal("3500"))
+        self.assertEqual(k.gider_matrah, Decimal("13000"))  # 3500 + 10000 - 500 iade
     def test_tl(self): self.assertEqual(tl(Decimal("1234567.8")), "1.234.567,80 ₺")
     def test_vkn(self): self.assertTrue(vkn_gecerli("1234567890")); self.assertFalse(vkn_gecerli("1234567891"))
     def test_cli(self):
         o = self.d / "out"
         self.assertEqual(main([str(self.d), "--vkn", "1234567890", "-o", str(o)]), 0)
-        self.assertIn("Net KDV", (o / "rapor.html").read_text())
+        self.assertIn("Ödenecek KDV", (o / "rapor.html").read_text())
 
 
 class Saglamlik(unittest.TestCase):
@@ -101,8 +101,8 @@ class Excel(unittest.TestCase):
             for ad in z.namelist():
                 if ad.endswith((".xml", ".rels")):
                     ET.fromstring(z.read(ad))  # her parça iyi biçimli XML olmalı
-            self.assertIn("xl/worksheets/sheet7.xml", z.namelist())
-            self.assertIn("40250.00", z.read("xl/worksheets/sheet6.xml").decode())
+            self.assertIn("xl/worksheets/sheet6.xml", z.namelist())
+            self.assertIn("40250.00", z.read("xl/worksheets/sheet5.xml").decode())
 
 
 class Arayuz(unittest.TestCase):
@@ -126,7 +126,7 @@ class Arayuz(unittest.TestCase):
             yanit = json.loads(urllib.request.urlopen(urllib.request.Request(
                 adres + "/rapor", govde, {"Content-Type": "application/json", "X-Token": "gizli"})).read())
             self.assertIn("2 fatura", yanit["ozet"])
-            self.assertIn(b"Net KDV", urllib.request.urlopen(f"{adres}/indir/{yanit['id']}/rapor.html").read())
+            self.assertIn("Ödenecek KDV".encode(), urllib.request.urlopen(f"{adres}/indir/{yanit['id']}/rapor.html").read())
             with self.assertRaises(urllib.error.HTTPError):
                 urllib.request.urlopen(f"{adres}/indir/..%2f..%2fetc/rapor.html")
         finally:
@@ -170,7 +170,7 @@ class CeyrekKategori(unittest.TestCase):
 
     def test_varsayilan_kategori(self):
         r = rapor_olustur(self.f, "1234567890")
-        self.assertEqual(list(r.kategoriler), ["Yazılım ve bulut"])  # "Sunucu kirası", "Yedekleme"
+        self.assertEqual(set(r.kategoriler), {"Yazılım ve bulut", "Temizlik ve bakım"})  # "Sunucu kirası", "Yedekleme"
 
     def test_kullanici_kurali_once_gelir(self):
         from faturaci.kategori import Kategorileyici
@@ -180,23 +180,6 @@ class CeyrekKategori(unittest.TestCase):
     def test_turkce_buyuk_harf(self):
         from faturaci.kategori import Kategorileyici, _kucuk
         self.assertEqual(_kucuk("KIRTASİYE"), "kırtasiye")
-
-
-class Babs(unittest.TestCase):
-    def test_babs(self):
-        d = Path(tempfile.mkdtemp()); uret(d)
-        f = [x for x in dosyalari_oku(d) if not isinstance(x, FaturaHatasi)]
-        r = rapor_olustur(f, "1234567890")
-        bs_kasim = [b for b in r.babs if b.ay == "2026-11" and b.form == "Bs"]
-        # Deneme Ticaret: 27000 - 7500 iade = 19500; Test Kamu: 40000
-        self.assertEqual({b.vkn: b.matrah for b in bs_kasim}, {"9876543217": Decimal("19500"), "1111111114": Decimal("40000")})
-        self.assertFalse([b for b in r.babs if b.form == "Ba"])  # 3000/3500 TL'lik alışlar eşiğin altında
-        r2 = rapor_olustur(f, "1234567890", babs_esik=Decimal("3000"))
-        self.assertTrue([b for b in r2.babs if b.form == "Ba"])
-
-    def test_cli_esik_virgullu(self):
-        d = Path(tempfile.mkdtemp()); uret(d)
-        self.assertEqual(main([str(d), "--vkn", "1234567890", "--babs-esik", "5.000,00", "-o", str(d / "o")]), 0)
 
 
 class Karsilastirma(unittest.TestCase):
@@ -231,6 +214,73 @@ class Izleme(unittest.TestCase):
     def test_izle_hatali_kaynak(self):
         with self.assertRaises(SystemExit):
             main(["izle", "/yok/boyle/klasor", "--vkn", "1234567890"])
+
+
+class VergiMantigi(unittest.TestCase):
+    BIZ = "1234567890"
+
+    def _f(self, no, tarih, satici, alici, tutar, **k):
+        from ornek_uret import fatura_xml
+        from faturaci.okuyucu import xml_oku
+        return xml_oku(fatura_xml(no, no, tarih, satici, alici, [("x", 1, tutar)], **k).encode())
+
+    def test_iade_yonu(self):
+        from ornek_uret import BIZ, MUSTERI_A, TEDARIKCI
+        r = rapor_olustur([
+            self._f("1", "2026-01-01", BIZ, MUSTERI_A, "1000"),
+            self._f("2", "2026-01-02", MUSTERI_A, BIZ, "300", tip="IADE"),   # satıştan iade
+            self._f("3", "2026-01-03", TEDARIKCI, BIZ, "500"),
+            self._f("4", "2026-01-04", BIZ, TEDARIKCI, "200", tip="IADE"),   # alıştan iade
+        ], self.BIZ)
+        a = r.aylar["2026-01"]
+        self.assertEqual((a.gelir_matrah, a.gider_matrah), (700, 300))
+        self.assertEqual((a.hesaplanan_kdv, a.indirilecek_kdv), (140, 60))
+        self.assertEqual(r.musteriler, {MUSTERI_A[1]: 700})
+        self.assertEqual(r.tedarikciler, {TEDARIKCI[1]: 300})
+
+    def test_eksi_tutarli_iade_ters_cevrilmez(self):
+        from ornek_uret import BIZ, MUSTERI_A
+        r = rapor_olustur([self._f("1", "2026-01-02", MUSTERI_A, BIZ, "-300", tip="IADE")], self.BIZ)
+        self.assertEqual(r.aylar["2026-01"].gelir_matrah, -300)
+
+    def test_alista_tevkifat(self):
+        from ornek_uret import BIZ, TEDARIKCI
+        r = rapor_olustur([self._f("1", "2026-01-02", TEDARIKCI, BIZ, "1000", tip="TEVKIFAT", tevkifat_orani=9)], self.BIZ)
+        a = r.aylar["2026-01"]
+        self.assertEqual((a.indirilecek_kdv, a.kdv2, a.tevkifat), (200, 180, 0))
+
+    def test_devreden_zinciri(self):
+        from ornek_uret import BIZ, MUSTERI_A, TEDARIKCI
+        f = [self._f("1", "2026-01-01", TEDARIKCI, BIZ, "1000"),   # 200 devreder
+             self._f("2", "2026-02-01", BIZ, MUSTERI_A, "500"),    # 100; devirden karşılanır
+             self._f("3", "2026-03-01", BIZ, MUSTERI_A, "1000")]   # 200 - 100 devir
+        r = rapor_olustur(f, self.BIZ)
+        self.assertEqual([a.odenecek_kdv for a in r.aylar.values()], [0, 0, 100])
+        self.assertEqual([a.devreden_kdv for a in r.aylar.values()], [200, 100, 0])
+        self.assertEqual(rapor_olustur(f, self.BIZ, devreden=Decimal(100)).toplam.odenecek_kdv, 0)
+
+    def test_csv_iade(self):
+        import csv
+        d = Path(tempfile.mkdtemp()); uret(d); o = d / "out"
+        self.assertEqual(main([str(d), "--vkn", self.BIZ, "--devreden", "1.000,50", "-o", str(o)]), 0)
+        with open(o / "faturalar.csv", encoding="utf-8-sig") as fp:
+            s = {x["Fatura No"]: x for x in csv.DictReader(fp, delimiter=";")}
+        self.assertEqual((s["DNM2026000000004"]["Yön"], s["DNM2026000000004"]["Matrah"]), ("Gelir", "-7500,00"))
+        self.assertEqual((s["ORN2026000000007"]["Yön"], s["ORN2026000000007"]["Karşı Taraf"]), ("Gider", "Hayali Bulut Hizmetleri A.Ş."))
+
+    def test_yabanci_host_reddedilir(self):
+        import http.client, threading
+        from http.server import ThreadingHTTPServer
+        from faturaci.arayuz import isleyici_olustur
+        s = ThreadingHTTPServer(("127.0.0.1", 0), isleyici_olustur("gizli", Path(tempfile.mkdtemp())))
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", s.server_address[1])
+            c.request("GET", "/", headers={"Host": "kotu.example"})
+            y = c.getresponse()
+            self.assertEqual(y.status, 403); self.assertNotIn(b"gizli", y.read())
+        finally:
+            s.shutdown(); s.server_close()
 
 
 class SadeOranTest(unittest.TestCase):

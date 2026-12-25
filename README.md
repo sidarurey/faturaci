@@ -6,9 +6,8 @@
 
 Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da entegratörden indirdikleri faturaları Excel'e elle geçiriyor. Faturacı bu XML'leri (UBL-TR) okur ve şunları çıkarır:
 
-- Aylık **gelir, gider, kâr** ve **hesaplanan / indirilecek / net KDV** (tevkifat dahil)
+- Aylık **gelir, gider, kâr** ve **hesaplanan / indirilecek / ödenecek KDV**; devreden KDV aydan aya taşınır, tevkif ettiğiniz KDV (2 No.lu beyanname) ayrı gösterilir
 - **KDV oranına göre döküm** (%1 / %10 / %20 …): beyannamedeki satırlarla aynı mantıkta
-- **Ba-Bs hazırlığı:** aylık, firma bazında, eşiği aşan alış (Ba) ve satışlar (Bs), iadeler düşülmüş olarak
 - **Çeyreklik özet ve karşılaştırma:** geçici vergi dönemlerine göre gelir, gider ve kâr; önceki çeyreğe ve geçen yılın aynı çeyreğine göre yüzde değişim
 - **Klasör izleme:** `faturaci izle` komutu, klasöre yeni fatura düştükçe raporu kendiliğinden günceller
 - **Gider kategorileri:** yazılım ve bulut, kira, iletişim, ulaşım… Kurallara göre otomatik atanır, kendi kurallarınızı da verebilirsiniz
@@ -19,7 +18,7 @@ Serbest çalışanlar ve küçük işletmeler her ay GİB portalından ya da ent
 - **Gerçek dosyalarla uyumlu:** GİB zarfları (bir dosyada birden çok fatura), iç içe zip'ler, BOM'lu dosyalar
 - **Döviz faturaları** faturanın içindeki kurla TL'ye çevrilir. Kur bilgisi olmayan faturalar ayrıca listelenir
 - Grafikli, tek dosyalık **HTML rapor** (koyu tema destekli, yazdırılabilir)
-- Mali müşavirinize gönderebileceğiniz **Excel dosyası** (.xlsx): Özet, Çeyrekler, KDV Oranları, Gider Kategorileri, Ba-Bs, Faturalar ve Uyarılar sayfaları; sayılar toplanabilir, sütunlar süzülebilir
+- Mali müşavirinize gönderebileceğiniz **Excel dosyası** (.xlsx): Özet, Çeyrekler, KDV Oranları, Gider Kategorileri, Faturalar ve Uyarılar sayfaları; sayılar toplanabilir, sütunlar süzülebilir
 - Excel'de doğrudan açılan **CSV**
 - Komut satırı bilmeyenler için **sürükle-bırak arayüz**
 
@@ -69,7 +68,7 @@ Entegratörden indirdiğiniz dosyaları klasöre attıkça rapor birkaç saniye 
 | `--ay 2026-11` | Yalnızca bir ay |
 | `--baslangic` / `--bitis` | Tarih aralığı (YYYY-AA-GG, iki uç dahil) |
 | `--kategoriler kurallar.json` | Kendi gider kuralları; varsayılanlardan önce denenir |
-| `--babs-esik 5000` | Ba-Bs eşiği, KDV hariç TL. Mevzuatla değişebilir, güncel tutarı doğrulayın |
+| `--devreden 1.250,00` | Raporun ilk ayından önce devreden KDV'niz (son beyannamenizden) |
 | `--json` | Özeti JSON olarak verir (başka araçlara bağlamak için) |
 
 ## Deneyin
@@ -94,10 +93,12 @@ Kelimeler kalem adlarında ve satıcı adında aranır; Türkçe büyük/küçü
 
 ## Kurallar
 
-- İade faturaları (`IADE`) eksi olarak sayılır.
+- İade faturasını (`IADE`) malı geri veren alıcı düzenler. Bu yüzden size kesilen iade **gelirinizi**, sizin kestiğiniz iade **giderinizi** azaltır; KDV'si de aynı yönde düşülür.
 - Satışta alıcının tevkif ettiği KDV, ödenecek KDV'den düşülür.
+- Alışta sizin tevkif ettiğiniz KDV "2 No.lu KDV" olarak ayrı gösterilir ve zamanında ödendiği varsayılarak indirilecek KDV'ye katılır.
+- Bir ayda indirilecek KDV fazlaysa fark sonraki aya devreder. `--ay` ya da `--baslangic` kullanırken önceki devri `--devreden` ile verin.
 - Döviz faturaları faturadaki `PricingExchangeRate` kuruyla TL'ye çevrilir. Kur yoksa TL toplamına katılmaz, ayrıca listelenir.
-- **Net KDV yalnızca tahmindir:** devreden KDV ve istisnalar hesaba katılmaz. Beyanname için mali müşavirinize danışın.
+- **Ödenecek KDV yalnızca tahmindir:** istisnalar ve indirimi kabul edilmeyen KDV hesaba katılmaz. Beyanname için mali müşavirinize danışın.
 
 ## Geliştirme
 
@@ -113,7 +114,7 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 1. pypi.org'da *Publishing → Add a new pending publisher*: proje `faturaci`, depo `sidarurey/faturaci`, iş akışı `yayin.yml`, ortam `pypi`
 2. GitHub'da *Settings → Secrets and variables → Actions → Variables*: `PYPI_HAZIR` = `true`
-3. `git tag v1.1.0 && git push --tags`
+3. Yeni sürüm etiketini itin, örneğin `git tag v1.2.1 && git push origin v1.2.1`
 
 ## Lisans
 

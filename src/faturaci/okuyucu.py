@@ -79,6 +79,27 @@ class Fatura:
     def iade_mi(self) -> bool:
         return self.tip == "IADE"
 
+    @property
+    def isaret(self) -> int:
+        """İadeler toplamdan düşer. Bazı programlar iadeyi zaten eksi tutarla yazar; onları ters çevirmeyiz."""
+        return -1 if self.iade_mi and self.matrah >= 0 else 1
+
+    def yon(self, vkn: str) -> str | None:
+        """Faturanın bizim için "gelir" mi "gider" mi olduğu; taraf değilsek None.
+
+        İade faturasını malı geri veren ALICI düzenler. Bu yüzden iadede yön terstir:
+        bizim kestiğimiz iade bir alışımızı, bize kesilen iade bir satışımızı azaltır.
+        """
+        if vkn == self.satici_vkn:
+            return "gider" if self.iade_mi else "gelir"
+        if vkn == self.alici_vkn:
+            return "gelir" if self.iade_mi else "gider"
+        return None
+
+    def karsi_taraf(self, vkn: str) -> tuple[str, str]:
+        """(VKN, unvan)"""
+        return (self.alici_vkn, self.alici_ad) if vkn == self.satici_vkn else (self.satici_vkn, self.satici_ad)
+
     def sozluk(self) -> dict:
         d = asdict(self)
         d["kdv"] = self.kdv

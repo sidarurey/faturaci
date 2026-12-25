@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ac", action="store_true", help="HTML raporu tarayıcıda aç")
     p.add_argument("--vkn-kontrolu-yok", action="store_true", help="VKN/TCKN sağlama kontrolünü atla")
     p.add_argument("--kategoriler", metavar="JSON", help='Kendi gider kategori kurallarınız: {"Kategori": ["kelime", ...]}')
-    p.add_argument("--babs-esik", default="5000", help="Ba-Bs bildirim eşiği, KDV hariç TL (varsayılan 5000; güncel tutarı doğrulayın)")
+    p.add_argument("--devreden", default="0", metavar="TL", help="İlk aydan önceki dönemden devreden KDV (son beyannamenizden)")
     p.add_argument("--ay", help="Yalnızca bu ay, örn. 2026-11")
     p.add_argument("--baslangic", help="Bu tarihten itibaren (YYYY-AA-GG)")
     p.add_argument("--bitis", help="Bu tarihe kadar, dahil (YYYY-AA-GG)")
@@ -118,10 +118,12 @@ def main(argv: list[str] | None = None) -> int:
         p.error(str(e))
     from decimal import Decimal, InvalidOperation
     try:
-        esik = Decimal(a.babs_esik.replace(".", "").replace(",", ".") if "," in a.babs_esik else a.babs_esik)
+        devreden = Decimal(a.devreden.replace(".", "").replace(",", ".") if "," in a.devreden else a.devreden)
+        if not devreden.is_finite() or devreden < 0:
+            raise InvalidOperation
     except InvalidOperation:
-        p.error(f"--babs-esik sayı olmalı: {a.babs_esik}")
-    r = rapor_olustur(faturalar, a.vkn, kat, babs_esik=esik)
+        p.error(f"--devreden sıfır ya da pozitif bir tutar olmalı: {a.devreden}")
+    r = rapor_olustur(faturalar, a.vkn, kat, devreden=devreden)
     t = r.toplam
 
     if a.json:
@@ -129,7 +131,9 @@ def main(argv: list[str] | None = None) -> int:
             "vkn": r.vkn,
             "aylar": {k: {"gelir": str(v.gelir_matrah), "gider": str(v.gider_matrah),
                           "hesaplanan_kdv": str(v.hesaplanan_kdv), "indirilecek_kdv": str(v.indirilecek_kdv),
-                          "tevkifat": str(v.tevkifat), "net_kdv": str(v.net_kdv), "fatura": v.fatura_sayisi}
+                          "tevkifat": str(v.tevkifat), "net_kdv": str(v.net_kdv),
+                          "onceki_devir": str(v.onceki_devir), "odenecek_kdv": str(v.odenecek_kdv),
+                          "devreden_kdv": str(v.devreden_kdv), "kdv2": str(v.kdv2), "fatura": v.fatura_sayisi}
                       for k, v in r.aylar.items()},
             "mukerrer": [b.kaynak for _, b in r.mukerrer],
             "doviz": [f.no for f in r.doviz],
@@ -139,8 +143,6 @@ def main(argv: list[str] | None = None) -> int:
                                        "degisim_onceki_ceyrek": {a: (None if v is None else str(v)) for a, v in k["onceki"].items() if a != "donem"},
                                        "degisim_gecen_yil": {a: (None if v is None else str(v)) for a, v in k["gecen_yil"].items() if a != "donem"}}
                           for k in karsilastirma(r)},
-            "babs": [{"form": b.form, "ay": b.ay, "vkn": b.vkn, "unvan": b.unvan, "belge": b.belge_sayisi,
-                      "matrah": str(b.matrah)} for b in r.babs],
             "gider_kategorileri": {k: str(v) for k, v in r.kategoriler.items()},
             "tutarsiz": {f.no: sorun for f, sorun in r.tutarsiz},
             "kdv_oranlari": [{"yon": y, "oran": str(o), "matrah": str(m), "kdv": str(k)}
@@ -161,7 +163,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  Gelir  : {tl(t.gelir_matrah):>20}")
     print(f"  Gider  : {tl(t.gider_matrah):>20}")
     print(f"  Kâr    : {tl(t.kar):>20}")
-    print(f"  Net KDV: {tl(t.net_kdv):>20}  ({'ödenecek' if t.net_kdv > 0 else 'devreden'}, tahmini)")
+    print(f"  KDV    : {tl(t.odenecek_kdv):>20}  (ödenecek, tahmini; sonraki aya devreden {tl(t.devreden_kdv)})")
+    if t.kdv2:
+        print(f"  KDV2   : {tl(t.kdv2):>20}  (tevkif ettiğiniz, 2 No.lu beyanname)")
     uyari = len(r.mukerrer) + len(r.doviz) + len(r.ilgisiz) + len(r.tutarsiz) + len(hatalar)
     if uyari:
         print(f"  ⚠ {uyari} uyarı var — rapordaki 'Kontroller' bölümüne bakın.")

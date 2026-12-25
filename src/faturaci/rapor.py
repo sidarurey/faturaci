@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from .dogrula import fatura_denetle, sade_oran
-from .babs import VARSAYILAN_ESIK, BabsSatiri, babs_hesapla
 from .kategori import Kategorileyici
 from .okuyucu import Fatura
 
@@ -19,13 +18,17 @@ class AyOzeti:
     gelir_matrah: Decimal = SIFIR
     gider_matrah: Decimal = SIFIR
     hesaplanan_kdv: Decimal = SIFIR  # satışlarda tahsil edilen
-    indirilecek_kdv: Decimal = SIFIR  # alışlarda ödenen
+    indirilecek_kdv: Decimal = SIFIR  # alışlardaki KDV (bizim tevkif ettiğimiz kısım dahil)
+    kdv2: Decimal = SIFIR  # alışlarda bizim tevkif ettiğimiz, 2 No.lu beyannameyle ödenecek KDV
     tevkifat: Decimal = SIFIR  # alıcı tarafından tevkif edilen (satışlarımızda)
     fatura_sayisi: int = 0
+    onceki_devir: Decimal = SIFIR  # önceki aydan gelen devreden KDV
+    odenecek_kdv: Decimal = SIFIR  # devir düşüldükten sonra 1 No.lu beyanname tahmini
+    devreden_kdv: Decimal = SIFIR  # sonraki aya kalan
 
     @property
     def net_kdv(self) -> Decimal:
-        """Pozitifse ödenecek, negatifse devreden KDV (kaba tahmin)."""
+        """Yalnızca bu ayın farkı; önceki aydan devir hariç."""
         return self.hesaplanan_kdv - self.tevkifat - self.indirilecek_kdv
 
     @property
@@ -44,8 +47,6 @@ class Rapor:
     doviz: list[Fatura] = field(default_factory=list)
     kategoriler: dict[str, Decimal] = field(default_factory=dict)
     fatura_kategori: dict[int, str] = field(default_factory=dict)  # id(fatura) -> kategori
-    babs: list[BabsSatiri] = field(default_factory=list)
-    babs_esik: Decimal = VARSAYILAN_ESIK
     kurla_cevrilen: list[Fatura] = field(default_factory=list)
     tutarsiz: list[tuple[Fatura, list[str]]] = field(default_factory=list)
     islenen: list[tuple[Fatura, str]] = field(default_factory=list)  # (fatura, "gelir"|"gider")
@@ -61,7 +62,7 @@ class Rapor:
                 continue
             ad = f"{a.ay[:4]}-Ç{(int(a.ay[5:]) - 1) // 3 + 1}"
             t = c.setdefault(ad, AyOzeti(ay=ad))
-            for alan in ("gelir_matrah", "gider_matrah", "hesaplanan_kdv", "indirilecek_kdv", "tevkifat", "fatura_sayisi"):
+            for alan in ("gelir_matrah", "gider_matrah", "hesaplanan_kdv", "indirilecek_kdv", "tevkifat", "kdv2", "fatura_sayisi"):
                 setattr(t, alan, getattr(t, alan) + getattr(a, alan))
         return c
 
@@ -74,13 +75,16 @@ class Rapor:
             t.hesaplanan_kdv += a.hesaplanan_kdv
             t.indirilecek_kdv += a.indirilecek_kdv
             t.tevkifat += a.tevkifat
+            t.kdv2 += a.kdv2
+            t.odenecek_kdv += a.odenecek_kdv
+            t.devreden_kdv = a.devreden_kdv  # toplanmaz: son ayın devri geçerlidir
             t.fatura_sayisi += a.fatura_sayisi
         return t
 
 
 def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategorileyici | None = None,
-                  babs_esik: Decimal = VARSAYILAN_ESIK) -> Rapor:
-    r = Rapor(vkn=vkn, babs_esik=babs_esik)
+                  devreden: Decimal = SIFIR) -> Rapor:
+    r = Rapor(vkn=vkn)
     kat = kategorileyici or Kategorileyici()
     kats: dict[str, Decimal] = defaultdict(Decimal)
     gorulen: dict[str, Fatura] = {}
@@ -94,11 +98,8 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategoriley
             continue
         gorulen[anahtar] = f
 
-        if f.satici_vkn == vkn:
-            yon = "gelir"
-        elif f.alici_vkn == vkn:
-            yon = "gider"
-        else:
+        yon = f.yon(vkn)
+        if yon is None:
             r.ilgisiz.append(f)
             continue
         if f.para_birimi not in ("TRY", "TL"):
@@ -112,7 +113,8 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategoriley
         if sorunlar:
             r.tutarsiz.append((f, sorunlar))
         r.islenen.append((f, yon))
-        isaret = Decimal(-1) if f.iade_mi else Decimal(1)
+        isaret = f.isaret
+        karsi_vkn, karsi_ad = f.karsi_taraf(vkn)
         ay = f.tarih[:7] or "tarihsiz"
         a = r.aylar.setdefault(ay, AyOzeti(ay=ay))
         a.fatura_sayisi += 1
@@ -125,20 +127,25 @@ def rapor_olustur(faturalar: list[Fatura], vkn: str, kategorileyici: Kategoriley
             a.gelir_matrah += isaret * f.tl(f.matrah)
             a.hesaplanan_kdv += isaret * f.tl(f.kdv)
             a.tevkifat += isaret * f.tl(f.tevkif_edilen_kdv)
-            mus[f.alici_ad or f.alici_vkn] += isaret * f.tl(f.matrah)
+            mus[karsi_ad or karsi_vkn] += isaret * f.tl(f.matrah)
         else:
             a.gider_matrah += isaret * f.tl(f.matrah)
-            a.indirilecek_kdv += isaret * f.tl(f.kdv - f.tevkif_edilen_kdv)
-            ted[f.satici_ad or f.satici_vkn] += isaret * f.tl(f.matrah)
-            k = kat.bul(f)
+            a.indirilecek_kdv += isaret * f.tl(f.kdv)
+            a.kdv2 += isaret * f.tl(f.tevkif_edilen_kdv)
+            ted[karsi_ad or karsi_vkn] += isaret * f.tl(f.matrah)
+            k = kat.bul(f, karsi_ad)
             r.fatura_kategori[id(f)] = k
             kats[k] += isaret * f.tl(f.matrah)
 
     r.aylar = dict(sorted(r.aylar.items()))
+    for a in r.aylar.values():
+        a.onceki_devir = devreden
+        fark = a.net_kdv - devreden
+        a.odenecek_kdv, a.devreden_kdv = max(fark, SIFIR), max(-fark, SIFIR)
+        devreden = a.devreden_kdv
     r.oranlar = dict(sorted(r.oranlar.items(), key=lambda kv: (kv[0][0] != "gelir", -kv[0][1])))
     r.tedarikciler = dict(sorted(ted.items(), key=lambda kv: -kv[1]))
     r.musteriler = dict(sorted(mus.items(), key=lambda kv: -kv[1]))
-    r.babs = babs_hesapla(r.islenen, babs_esik)
     r.kategoriler = dict(sorted(kats.items(), key=lambda kv: -kv[1]))
     return r
 

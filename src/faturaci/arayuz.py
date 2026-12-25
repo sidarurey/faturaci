@@ -76,7 +76,13 @@ def isleyici_olustur(token: str, depo: Path):
         def _json(self, kod: int, veri: dict):
             self._gonder(kod, json.dumps(veri, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
+        def _yerel_mi(self) -> bool:
+            # Kötü niyetli bir site alan adını 127.0.0.1'e yönlendirip anahtarı okuyamasın (DNS rebinding).
+            return (self.headers.get("Host") or "").rsplit(":", 1)[0] in ("127.0.0.1", "localhost")
+
         def do_GET(self):
+            if not self._yerel_mi():
+                return self._gonder(403, b"Yetkisiz", "text/plain")
             if self.path == "/":
                 return self._gonder(200, SAYFA.replace("__TOKEN__", token).encode(), "text/html; charset=utf-8")
             parca = self.path.strip("/").split("/")
@@ -90,7 +96,7 @@ def isleyici_olustur(token: str, depo: Path):
             self._gonder(404, b"Bulunamadi", "text/plain")
 
         def do_POST(self):
-            if self.path != "/rapor" or self.headers.get("X-Token") != token:
+            if not self._yerel_mi() or self.path != "/rapor" or self.headers.get("X-Token") != token:
                 return self._json(403, {"hata": "Yetkisiz istek"})
             uzunluk = int(self.headers.get("Content-Length") or 0)
             if uzunluk > AZAMI_BOYUT:

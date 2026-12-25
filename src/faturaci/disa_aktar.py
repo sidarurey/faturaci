@@ -16,11 +16,12 @@ def csv_yaz(faturalar: list[Fatura], vkn: str, hedef: Path) -> None:
         w.writerow(["Tarih", "Fatura No", "ETTN", "Yön", "Tip", "Karşı Taraf", "VKN/TCKN",
                     "Matrah", "KDV", "Tevkifat", "Ödenecek", "Para Birimi", "Dosya"])
         for x in sorted(faturalar, key=lambda x: x.tarih):
-            gelir = x.satici_vkn == vkn
+            gelir = x.yon(vkn) == "gelir"
+            karsi_vkn, karsi_ad = x.karsi_taraf(vkn)
             w.writerow([
                 x.tarih, x.no, x.ettn, "Gelir" if gelir else "Gider", x.tip,
-                x.alici_ad if gelir else x.satici_ad, x.alici_vkn if gelir else x.satici_vkn,
-                _virgul(x.matrah), _virgul(x.kdv), _virgul(x.tevkif_edilen_kdv), _virgul(x.odenecek),
+                karsi_ad, karsi_vkn,
+                *(_virgul(x.isaret * t) for t in (x.matrah, x.kdv, x.tevkif_edilen_kdv, x.odenecek)),
                 x.para_birimi, x.kaynak,
             ])
 
@@ -71,12 +72,11 @@ def _fatura_listesi(r: Rapor) -> str:
     e = html.escape
     satirlar = []
     for f, yon in sorted(r.islenen, key=lambda x: x[0].tarih, reverse=True):
-        karsi = f.alici_ad if yon == "gelir" else f.satici_ad
-        isaret = "−" if f.iade_mi else ""
+        karsi = f.karsi_taraf(r.vkn)[1]
         satirlar.append(
             f"<tr data-yon='{yon}'><td>{e(f.tarih)}</td><td>{e(f.no)}</td><td><span class='rozet {yon}'>"
             f"{'Gelir' if yon == 'gelir' else 'Gider'}</span> {e(f.tip)}</td><td class='sol'>{e(karsi)}</td>"
-            f"<td>{isaret}{tl(f.tl(f.matrah))}</td><td>{isaret}{tl(f.tl(f.kdv))}</td><td>{tl(f.tl(f.odenecek))}</td></tr>"
+            + "".join(f"<td>{tl(f.isaret * f.tl(t))}</td>" for t in (f.matrah, f.kdv, f.odenecek)) + "</tr>"
         )
     return (
         "<div class='araclar'><input id='ara' type='search' placeholder='Ara: fatura no, firma, tarih…' aria-label='Faturalarda ara'>"
@@ -126,25 +126,14 @@ def _kategori_cubuklari(r: Rapor) -> str:
     return "".join(satir)
 
 
-def _babs_tablosu(r: Rapor) -> str:
-    if not r.babs:
-        return "<p class='bos'>Eşiği aşan işlem yok.</p>"
-    e = html.escape
-    return ("<table class='duz'>" + _tablo_satir(["Ay", "Form", "Unvan", "VKN/TCKN", "Belge", "Matrah"], True)
-            + "".join(_tablo_satir([b.ay, f"<span class='rozet {'gelir' if b.form == 'Bs' else 'gider'}'>{b.form}</span>",
-                                    f"<span style='white-space:normal'>{e(b.unvan)}</span>", e(b.vkn),
-                                    str(b.belge_sayisi), tl(b.matrah)]) for b in r.babs)
-            + "</table><p class='bos' style='margin-top:8px;font-size:13px'>Eşik ve kapsam mevzuatla değişebilir; "
-            "güncel tutarı doğrulayıp <code>--babs-esik</code> ile verin. Beyanı mali müşavirinizle kontrol edin.</p>")
-
-
 def html_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
     e = html.escape
     t = r.toplam
     ay_satirlari = "".join(
         _tablo_satir([a.ay, tl(a.gelir_matrah), tl(a.gider_matrah), tl(a.kar), tl(a.hesaplanan_kdv),
                       tl(a.tevkifat), tl(a.indirilecek_kdv),
-                      f"<b class='{'eksi' if a.net_kdv > 0 else 'arti'}'>{tl(a.net_kdv)}</b>", str(a.fatura_sayisi)])
+                      f"<b class='{'eksi' if a.odenecek_kdv > 0 else ''}'>{tl(a.odenecek_kdv)}</b>", tl(a.devreden_kdv),
+                      tl(a.kdv2), str(a.fatura_sayisi)])
         for a in list(r.aylar.values()) + [t]
     )
 
@@ -170,7 +159,11 @@ def html_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
 
     kartlar = [("Toplam gelir", t.gelir_matrah, ""), ("Toplam gider", t.gider_matrah, ""),
                ("Kâr (KDV hariç)", t.kar, "arti" if t.kar >= 0 else "eksi"),
-               ("Net KDV (tahmini)", t.net_kdv, "eksi" if t.net_kdv > 0 else "arti")]
+               ("Ödenecek KDV (tahmini)", t.odenecek_kdv, "eksi" if t.odenecek_kdv > 0 else "")]
+    if t.devreden_kdv:
+        kartlar.append(("Sonraki aya devreden KDV", t.devreden_kdv, "arti"))
+    if t.kdv2:
+        kartlar.append(("2 No.lu KDV (tevkif ettiğiniz)", t.kdv2, "eksi"))
     kart_html = "".join(f"<div class='kart'><span>{a}</span><strong class='{s}'>{tl(v)}</strong></div>" for a, v, s in kartlar)
 
     sayfa = f"""<!DOCTYPE html>
@@ -180,14 +173,14 @@ def html_yaz(r: Rapor, hedef: Path, hatalar: list[str]) -> None:
 :root{{--bg:#f6f7f9;--kart:#fff;--yazi:#1c2430;--soluk:#677385;--gelir:#2f7d5b;--gider:#c2573a;--cizgi:#e3e6eb}}
 @media(prefers-color-scheme:dark){{:root{{--bg:#12161c;--kart:#1b2129;--yazi:#e6e9ee;--soluk:#97a2b3;--cizgi:#2a323d}}}}
 *{{box-sizing:border-box}}body{{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--yazi)}}
-main{{max-width:1080px;margin:0 auto;padding:32px 20px}}h1{{margin:0 0 4px;font-size:26px}}h2{{font-size:17px;margin:32px 0 12px}}
+main{{max-width:1280px;margin:0 auto;padding:32px 20px}}h1{{margin:0 0 4px;font-size:26px}}h2{{font-size:17px;margin:32px 0 12px}}
 .alt{{color:var(--soluk);margin:0 0 24px}}.kartlar{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}}
 .kart,section.kutu{{background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;padding:16px}}
 .kart span{{color:var(--soluk);font-size:13px;display:block}}.kart strong{{font-size:22px;font-variant-numeric:tabular-nums}}
 .arti{{color:var(--gelir)}}.eksi{{color:var(--gider)}}table{{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}}
 th,td{{padding:7px 8px;border-bottom:1px solid var(--cizgi);text-align:right;white-space:nowrap}}th:first-child,td:first-child{{text-align:left}}
 th{{color:var(--soluk);font-weight:600;font-size:13px}}tr:last-child td{{font-weight:700;border-bottom:0}}
-.ikili{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}@media(max-width:720px){{.ikili{{grid-template-columns:1fr}}.tablo{{overflow-x:auto}}}}
+.ikili{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}@media(max-width:720px){{.ikili{{grid-template-columns:1fr}}}}.tablo{{overflow-x:auto}}.ikili>*{{min-width:0}}
 .ikili table tr:last-child td,table.duz tr:last-child td{{font-weight:400}}svg{{width:100%;height:auto}}svg text{{fill:var(--soluk);font-size:11px}}
 rect.gelir{{fill:var(--gelir)}}rect.gider{{fill:var(--gider)}}.eksen{{stroke:var(--cizgi)}}
 .lejant span{{display:inline-flex;align-items:center;gap:6px;margin-right:16px;color:var(--soluk);font-size:13px}}
@@ -203,7 +196,7 @@ rect.gelir{{fill:var(--gelir)}}rect.gider{{fill:var(--gider)}}.eksen{{stroke:var
 <h2>Aylık gelir ve gider</h2>
 <section class="kutu"><div class="lejant"><span><i style="background:var(--gelir)"></i>Gelir</span><span><i style="background:var(--gider)"></i>Gider</span></div>{_cubuk_grafik(r)}</section>
 <h2>Aylık döküm</h2>
-<section class="kutu tablo"><table>{_tablo_satir(['Ay','Gelir','Gider','Kâr','Hesaplanan KDV','Tevkifat','İndirilecek KDV','Net KDV','Fatura'], True)}{ay_satirlari}</table></section>
+<section class="kutu tablo"><table>{_tablo_satir(['Ay','Gelir','Gider','Kâr','Hesaplanan KDV','Tevkifat','İndirilecek KDV','Ödenecek KDV','Devreden KDV','2 No.lu KDV','Fatura'], True)}{ay_satirlari}</table></section>
 <h2>KDV oranlarına göre döküm</h2>
 <section class="kutu tablo">{_oran_tablosu(r)}</section>
 <div class="ikili"><div><h2>Çeyreklik özet (geçici vergi dönemleri)</h2>
@@ -211,12 +204,10 @@ rect.gelir{{fill:var(--gelir)}}rect.gider{{fill:var(--gider)}}.eksen{{stroke:var
 <div><h2>Gider kategorileri</h2><section class="kutu">{_kategori_cubuklari(r)}</section></div></div>
 <div class="ikili"><div><h2>En büyük müşteriler</h2><section class="kutu">{ilk10(r.musteriler)}</section></div>
 <div><h2>En büyük tedarikçiler</h2><section class="kutu">{ilk10(r.tedarikciler)}</section></div></div>
-<h2>Ba-Bs hazırlığı <small style="font-weight:400;color:var(--soluk)">eşik {tl(r.babs_esik)} (KDV hariç, aylık, firma bazında)</small></h2>
-<section class="kutu tablo">{_babs_tablosu(r)}</section>
 <h2>Faturalar</h2>
 <section class="kutu tablo">{_fatura_listesi(r)}</section>
 <h2>Kontroller ve uyarılar</h2><section class="kutu">{uyari_html}</section>
-<footer>Faturacı ile bilgisayarınızda üretildi; hiçbir veri dışarı gönderilmedi. Net KDV kaba bir tahmindir:
-devreden KDV, istisnalar ve beyanname düzeltmeleri hesaba katılmaz. Beyan için mali müşavirinize danışın.</footer>
+<footer>Faturacı ile bilgisayarınızda üretildi; hiçbir veri dışarı gönderilmedi. Ödenecek KDV bir tahmindir:
+istisnalar, KKEG ve beyanname düzeltmeleri hesaba katılmaz; tevkif ettiğiniz KDV'nin 2 No.lu beyannameyle zamanında ödendiği varsayılır. Beyan için mali müşavirinize danışın.</footer>
 </main></body></html>"""
     hedef.write_text(sayfa, encoding="utf-8")
